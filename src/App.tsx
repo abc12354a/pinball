@@ -1,0 +1,313 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { CONFIG } from './config/config'
+import type { GameMode } from './game/core/types'
+import { GameEngine } from './game/GameEngine'
+import { soundManager } from './audio/soundManager'
+import { GameStore, useGameStore } from './store/gameStore'
+import CabinetMarquee from './components/CabinetMarquee'
+import ControlDeck from './components/ControlDeck'
+import SpringPlunger from './components/SpringPlunger'
+import ToastHost, { type ToastItem } from './components/ToastHost'
+import CardShopModal from './components/modals/CardShopModal'
+import MissionsModal from './components/modals/MissionsModal'
+import SupplyModal from './components/modals/SupplyModal'
+import SettingsModal from './components/modals/SettingsModal'
+import CardRevealModal from './components/modals/CardRevealModal'
+import { FlameIcon } from './components/Icons'
+
+type ActiveModal = 'cards' | 'missions' | 'supply' | 'settings' | null
+
+export default function App() {
+  const storeRef = useRef<GameStore | null>(null)
+  if (!storeRef.current) storeRef.current = new GameStore()
+  const store = storeRef.current
+  const snap = useGameStore(store)
+  const [, forceUpdate] = useReducer((x: number) => x + 1, 0)
+
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const engineRef = useRef<GameEngine | null>(null)
+
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null)
+  const [revealingCards, setRevealingCards] = useState<string[] | null>(null)
+  const [soundOn, setSoundOn] = useState(() => soundManager.isSoundEnabled())
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const toastIdRef = useRef(1)
+
+  const notify = useCallback((text: string, tone: ToastItem['tone'] = 'info') => {
+    const id = toastIdRef.current++
+    setToasts((prev) => [...prev.slice(-2), { id, text, tone }])
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id))
+    }, 2200)
+  }, [])
+
+  // 初始化 Canvas 2D 引擎 + ResizeObserver + 切页暂停/恢复
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const container = viewportRef.current
+    if (!canvas || !container) return
+
+    const rect = container.getBoundingClientRect()
+    const engine = new GameEngine(canvas, rect.width || 375, rect.height || 560, {
+      onSettle: (result, roundCtx) => {
+        store.handleSettle(result, roundCtx)
+        if (result.cardIds && result.cardIds.length > 0) {
+          window.setTimeout(() => {
+            setRevealingCards(result.cardIds)
+          }, 750)
+        }
+      },
+      onBumperReward: store.handleBumperReward,
+      getMode: () => store.player.mode
+    })
+    engineRef.current = engine
+
+    const activeSkin = CONFIG.shop.skins.find((s) => s.id === store.player.activeSkin)
+    if (activeSkin) {
+      engine.setBallSkin(activeSkin.color, activeSkin.glow)
+    }
+
+    const offStore = store.attach(engine.sm)
+    const offSm = engine.sm.subscribe(forceUpdate)
+    engine.start()
+    forceUpdate()
+
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      const { width, height } = entry.contentRect
+      if (width > 0 && height > 0) {
+        engine.resize(width, height)
+      }
+    })
+    ro.observe(container)
+
+    const onVisibility = () => {
+      if (document.hidden) engine.pause()
+      else engine.resume()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      ro.disconnect()
+      offSm()
+      offStore()
+      engine.destroy()
+      engineRef.current = null
+    }
+  }, [store])
+
+  const insertBalls = useCallback(
+    (n: number) => {
+      const r = store.insert(n)
+      if (!r.ok) {
+        notify(r.reason ?? '无法投珠', 'warn')
+        return
+      }
+      engineRef.current?.triggerFeeder(n)
+    },
+    [store, notify]
+  )
+
+  const handleToggleMode = useCallback(
+    (target: GameMode) => {
+      if (store.player.mode === target) return
+      if (!store.toggleMode()) {
+        notify('本局开局后无法切换模式', 'warn')
+      } else {
+        soundManager.vibrate('light')
+        notify(target === 'card' ? '已切换至卡片模式（命中率 ×3）' : '已切换至弹珠模式（高额退珠）')
+      }
+    },
+    [store, notify]
+  )
+
+  const handleToggleSound = useCallback(() => {
+    const next = !soundManager.isSoundEnabled()
+    soundManager.setSoundEnabled(next)
+    setSoundOn(next)
+    if (next) soundManager.playCoin()
+    notify(next ? '音效已开启' : '音效已静音')
+  }, [notify])
+
+  const handleEquipSkin = useCallback((color: string, glow: string) => {
+    engineRef.current?.setBallSkin(color, glow)
+  }, [])
+
+  // 桌面快捷键：1-4 投珠 / Enter 开始 / Space 按住蓄力松手发射
+  useEffect(() => {
+    const anyModalOpen = activeModal !== null || (revealingCards !== null && revealingCards.length > 0)
+    if (anyModalOpen) return
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      const eng = engineRef.current
+      if (!eng) return
+
+      if (e.key === '1') {
+        soundManager.playCoin()
+        insertBalls(5)
+      } else if (e.key === '2') {
+        soundManager.playCoin()
+        insertBalls(10)
+      } else if (e.key === '3') {
+        soundManager.playCoin()
+        insertBalls(20)
+      } else if (e.key === '4') {
+        const remain = Math.max(0, CONFIG.bet.max - eng.sm.ctx.betTotal)
+        if (remain > 0) {
+          soundManager.playCoin()
+          insertBalls(remain)
+        }
+      } else if (e.key === 'Enter') {
+        if (eng.sm.canStart) {
+          soundManager.playCoin()
+          eng.sm.dispatch({ t: 'CONFIRM_BET' })
+        } else if (eng.sm.phase === 'FIRE' || eng.sm.phase === 'BET_WINDOW') {
+          eng.launchWithPower(0.68)
+        }
+      } else if (e.code === 'Space') {
+        e.preventDefault()
+        eng.handleChargeStart()
+      }
+    }
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault()
+        engineRef.current?.handleChargeEnd()
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+    }
+  }, [activeModal, revealingCards, insertBalls])
+
+  const sm = engineRef.current?.sm
+  const ctx = sm?.ctx
+  const phase = sm?.phase ?? 'IDLE'
+  const plungerActive = phase === 'FIRE' || phase === 'BET_WINDOW'
+  const player = snap.player
+
+  return (
+    <div className="arcade-shell">
+      <CabinetMarquee
+        player={player}
+        soundOn={soundOn}
+        onToggleSound={handleToggleSound}
+        onOpenCards={() => setActiveModal('cards')}
+        onOpenMissions={() => setActiveModal('missions')}
+        onOpenSupply={() => setActiveModal('supply')}
+        onOpenSettings={() => setActiveModal('settings')}
+      />
+
+      <main className="cabinet-stage">
+        <section className="cabinet-frame" aria-label="立式弹珠盘面">
+          <div className="cabinet-viewport" ref={viewportRef}>
+            <canvas
+              id="playfield-canvas"
+              ref={canvasRef}
+              className="playfield-canvas"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId)
+                engineRef.current?.handleChargeStart()
+              }}
+              onPointerUp={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId)
+                }
+                engineRef.current?.handleChargeEnd()
+              }}
+              onPointerCancel={() => engineRef.current?.handleChargeEnd()}
+            />
+
+            <div className="cabinet-badge-overlay">
+              <span className="live-chip">
+                {player.mode === 'card' ? 'CARD ×3' : 'BALL MODE'}
+              </span>
+              {ctx?.feverActive && (
+                <span className="live-chip fever">
+                  <FlameIcon size={11} /> FEVER
+                </span>
+              )}
+            </div>
+
+            <SpringPlunger
+              active={plungerActive}
+              onPowerChange={(p) => engineRef.current?.setExternalPower(p)}
+              onLaunch={(power) => engineRef.current?.launchWithPower(power)}
+            />
+          </div>
+        </section>
+
+        <ControlDeck
+          phase={phase}
+          mult={ctx?.mult ?? 0}
+          betTotal={ctx?.betTotal ?? 0}
+          windowEndTs={ctx?.windowEndTs ?? 0}
+          mode={player.mode}
+          canStart={sm?.canStart ?? false}
+          feverActive={ctx?.feverActive ?? false}
+          comboCount={ctx?.comboCount ?? 0}
+          lastSettle={ctx?.lastSettle ?? null}
+          onInsert={insertBalls}
+          onConfirmBet={() => sm?.dispatch({ t: 'CONFIRM_BET' })}
+          onToggleMode={handleToggleMode}
+          onFire={(power) => engineRef.current?.launchWithPower(power ?? 0.68)}
+        />
+      </main>
+
+      <ToastHost toasts={toasts} />
+
+      {activeModal === 'cards' && (
+        <CardShopModal
+          store={store}
+          onClose={() => setActiveModal(null)}
+          onEquipSkin={handleEquipSkin}
+          onNotify={notify}
+        />
+      )}
+
+      {activeModal === 'missions' && (
+        <MissionsModal
+          store={store}
+          onClose={() => setActiveModal(null)}
+          onNotify={notify}
+        />
+      )}
+
+      {activeModal === 'supply' && (
+        <SupplyModal
+          store={store}
+          onClose={() => setActiveModal(null)}
+          onNotify={notify}
+        />
+      )}
+
+      {activeModal === 'settings' && (
+        <SettingsModal
+          store={store}
+          soundOn={soundOn}
+          onToggleSound={handleToggleSound}
+          onClose={() => setActiveModal(null)}
+          onNotify={notify}
+        />
+      )}
+
+      {revealingCards && revealingCards.length > 0 && (
+        <CardRevealModal
+          cardIds={revealingCards}
+          onClose={() => setRevealingCards(null)}
+        />
+      )}
+    </div>
+  )
+}

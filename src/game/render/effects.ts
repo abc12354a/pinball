@@ -1,9 +1,9 @@
 /**
- * 特效系统（零分配）：
- * 1. ScreenShake：基于 Trauma 心理物理学衰减模型的屏幕微震动
- * 2. ParticlePool：中奖爆炸微粒、碰钉碰撞火花、全屏礼花纸屑 (Confetti)
- * 3. FloatingTextPool：浮动跳字（+1 珠、暴击、COMBO 等）
- * 4. PayoutHopper：中奖瀑布喷珠动效
+ * 特效系统（零分配对象池）：
+ * 1. ScreenShake：基于 Trauma 衰减模型的微震动
+ * 2. ParticlePool：碰撞火花、中奖烟花与鎏金纸屑
+ * 3. FloatingTextPool：浮动得分提示
+ * 4. PayoutHopper：中奖金属弹珠落盘喷流
  */
 
 export class ScreenShake {
@@ -19,14 +19,13 @@ export class ScreenShake {
 
   step(dt: number): void {
     if (this.trauma > 0) {
-      this.time += dt * 35
-      this.trauma = Math.max(0, this.trauma - dt * 2.2)
-      // 非线性震动感：shake = trauma ^ 2
+      this.time += dt * 36
+      this.trauma = Math.max(0, this.trauma - dt * 2.3)
       const shake = this.trauma * this.trauma
-      const maxOffset = 7
+      const maxOffset = 6.5
       this.offsetX = (Math.sin(this.time * 1.1) + Math.cos(this.time * 2.3)) * 0.5 * maxOffset * shake
       this.offsetY = (Math.cos(this.time * 1.3) + Math.sin(this.time * 1.9)) * 0.5 * maxOffset * shake
-      this.angle = Math.sin(this.time * 1.7) * 0.03 * shake
+      this.angle = Math.sin(this.time * 1.7) * 0.022 * shake
     } else {
       this.offsetX = 0
       this.offsetY = 0
@@ -35,12 +34,14 @@ export class ScreenShake {
   }
 }
 
-const POOL_SIZE = 120
+const POOL_SIZE = 140
 
 interface Particle {
   active: boolean
-  x: number; y: number
-  vx: number; vy: number
+  x: number
+  y: number
+  vx: number
+  vy: number
   life: number
   maxLife: number
   size: number
@@ -57,45 +58,54 @@ export class ParticlePool {
   constructor() {
     for (let i = 0; i < POOL_SIZE; i++) {
       this.pool.push({
-        active: false, x: 0, y: 0, vx: 0, vy: 0,
-        life: 0, maxLife: 1, size: 3, color: '#ffd76e'
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 1,
+        size: 3,
+        color: '#e5c158'
       })
     }
   }
 
-  /** 普通爆炸粒子 */
-  burst(x: number, y: number, count: number, colors: string[] = ['#ffd76e', '#ff6b81', '#7ecbff']): void {
+  burst(
+    x: number,
+    y: number,
+    count: number,
+    colors: string[] = ['#f5d276', '#e8523f', '#fff3d4', '#52c49b']
+  ): void {
     let spawned = 0
     for (let i = 0; i < this.pool.length && spawned < count; i++) {
       const p = this.pool[i]
       if (p.active) continue
       const a = Math.random() * Math.PI * 2
-      const speed = 60 + Math.random() * 160
+      const speed = 55 + Math.random() * 155
       p.active = true
       p.isSpark = false
       p.isConfetti = false
       p.x = x
       p.y = y
       p.vx = Math.cos(a) * speed
-      p.vy = Math.sin(a) * speed - 60
-      p.maxLife = 0.5 + Math.random() * 0.4
+      p.vy = Math.sin(a) * speed - 65
+      p.maxLife = 0.48 + Math.random() * 0.42
       p.life = p.maxLife
-      p.size = 2 + Math.random() * 3
+      p.size = 1.8 + Math.random() * 2.8
       p.color = colors[(Math.random() * colors.length) | 0]
       spawned++
     }
   }
 
-  /** 碰钉微火花 */
   spark(x: number, y: number, nx: number, ny: number, count = 4): void {
     let spawned = 0
     for (let i = 0; i < this.pool.length && spawned < count; i++) {
       const p = this.pool[i]
       if (p.active) continue
-      const spread = (Math.random() - 0.5) * 1.4
-      // 沿法线方向略带散射
+      const spread = (Math.random() - 0.5) * 1.35
       const a = Math.atan2(ny, nx) + spread
-      const speed = 80 + Math.random() * 140
+      const speed = 75 + Math.random() * 135
       p.active = true
       p.isSpark = true
       p.isConfetti = false
@@ -103,18 +113,17 @@ export class ParticlePool {
       p.y = y + ny * 2
       p.vx = Math.cos(a) * speed
       p.vy = Math.sin(a) * speed
-      p.maxLife = 0.15 + Math.random() * 0.12
+      p.maxLife = 0.14 + Math.random() * 0.12
       p.life = p.maxLife
-      p.size = 1.5 + Math.random() * 2
-      p.color = Math.random() > 0.3 ? '#fff4b8' : '#ff9f43'
+      p.size = 1.3 + Math.random() * 1.8
+      p.color = Math.random() > 0.3 ? '#fff4cc' : '#e5b24c'
       spawned++
     }
   }
 
-  /** 全屏礼花彩带 (Confetti) */
   confetti(width: number, count = 35): void {
     let spawned = 0
-    const colors = ['#ffd76e', '#ff6b81', '#7ecbff', '#b983ff', '#55efc4', '#fff']
+    const colors = ['#f5d276', '#e8523f', '#f7efe0', '#52c49b', '#d98a36']
     for (let i = 0; i < this.pool.length && spawned < count; i++) {
       const p = this.pool[i]
       if (p.active) continue
@@ -123,13 +132,13 @@ export class ParticlePool {
       p.isConfetti = true
       p.x = Math.random() * width
       p.y = -10 - Math.random() * 40
-      p.vx = (Math.random() - 0.5) * 90
-      p.vy = 100 + Math.random() * 150
+      p.vx = (Math.random() - 0.5) * 85
+      p.vy = 95 + Math.random() * 145
       p.rot = Math.random() * Math.PI
       p.vRot = (Math.random() - 0.5) * 8
       p.maxLife = 1.6 + Math.random() * 0.8
       p.life = p.maxLife
-      p.size = 4 + Math.random() * 4
+      p.size = 3.5 + Math.random() * 3.5
       p.color = colors[(Math.random() * colors.length) | 0]
       spawned++
     }
@@ -143,11 +152,11 @@ export class ParticlePool {
         p.x += p.vx * dt
         p.y += p.vy * dt
       } else if (p.isConfetti) {
-        p.x += (p.vx + Math.sin(p.life * 5) * 30) * dt
+        p.x += (p.vx + Math.sin(p.life * 5) * 28) * dt
         p.y += p.vy * dt
         p.rot = (p.rot ?? 0) + (p.vRot ?? 0) * dt
       } else {
-        p.vy += 500 * dt
+        p.vy += 480 * dt
         p.x += p.vx * dt
         p.y += p.vy * dt
       }
@@ -168,7 +177,7 @@ export class ParticlePool {
         ctx.translate(p.x, p.y)
         ctx.rotate(p.rot ?? 0)
         ctx.fillStyle = p.color
-        ctx.fillRect(-p.size, -p.size * 0.4, p.size * 2, p.size * 0.8)
+        ctx.fillRect(-p.size, -p.size * 0.38, p.size * 2, p.size * 0.76)
         ctx.restore()
       } else {
         ctx.fillStyle = p.color
@@ -184,7 +193,8 @@ export class ParticlePool {
 interface FloatingText {
   active: boolean
   text: string
-  x: number; y: number
+  x: number
+  y: number
   vy: number
   life: number
   maxLife: number
@@ -198,12 +208,20 @@ export class FloatingTextPool {
   constructor() {
     for (let i = 0; i < 20; i++) {
       this.pool.push({
-        active: false, text: '', x: 0, y: 0, vy: 0, life: 0, maxLife: 1, color: '#ffd76e', size: 18
+        active: false,
+        text: '',
+        x: 0,
+        y: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 1,
+        color: '#f5d276',
+        size: 18
       })
     }
   }
 
-  spawn(text: string, x: number, y: number, color = '#ffd76e', size = 18): void {
+  spawn(text: string, x: number, y: number, color = '#f5d276', size = 18): void {
     for (let i = 0; i < this.pool.length; i++) {
       const t = this.pool[i]
       if (t.active) continue
@@ -211,8 +229,8 @@ export class FloatingTextPool {
       t.text = text
       t.x = x
       t.y = y
-      t.vy = -60
-      t.maxLife = 0.9
+      t.vy = -56
+      t.maxLife = 0.92
       t.life = t.maxLife
       t.color = color
       t.size = size
@@ -237,12 +255,12 @@ export class FloatingTextPool {
       const t = this.pool[i]
       if (!t.active) continue
       const alpha = Math.max(0, t.life / t.maxLife)
-      const scale = 1 + (1 - alpha) * 0.3
+      const scale = 1 + (1 - alpha) * 0.22
       ctx.globalAlpha = alpha
-      ctx.font = `bold ${Math.round(t.size * scale)}px sans-serif`
+      ctx.font = `700 ${Math.round(t.size * scale)}px "Space Grotesk", "Noto Sans SC", sans-serif`
       ctx.fillStyle = t.color
-      ctx.shadowColor = 'rgba(0,0,0,0.8)'
-      ctx.shadowBlur = 6
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
+      ctx.shadowBlur = 8
       ctx.fillText(t.text, t.x, t.y)
     }
     ctx.restore()
@@ -251,10 +269,11 @@ export class FloatingTextPool {
 
 interface HopperBall {
   active: boolean
-  x: number; y: number
-  vx: number; vy: number
+  x: number
+  y: number
+  vx: number
+  vy: number
   life: number
-  /** 出场延迟（秒）：鱼贯喷出的排队间隔 */
   delay: number
 }
 
@@ -275,10 +294,10 @@ export class PayoutHopper {
       b.active = true
       b.x = startX + (Math.random() - 0.5) * 14
       b.y = startY
-      b.vx = (Math.random() - 0.5) * 110 - 25 // 微右向：滚向右下出珠口
-      b.vy = -(60 + Math.random() * 70) // 小上抛，从口袋"蹦"出
-      b.life = 1.5 + Math.random() * 0.9
-      b.delay = spawned * 0.045
+      b.vx = (Math.random() - 0.5) * 105 - 20
+      b.vy = -(65 + Math.random() * 75)
+      b.life = 1.45 + Math.random() * 0.85
+      b.delay = spawned * 0.042
       spawned++
     }
   }
@@ -291,29 +310,29 @@ export class PayoutHopper {
         b.delay -= dt
         continue
       }
-      b.vy += 800 * dt
+      b.vy += 820 * dt
       b.x += b.vx * dt
       b.y += b.vy * dt
       if (b.y >= floorY) {
         b.y = floorY
-        b.vy = -b.vy * 0.35
-        b.vx *= 0.92 // 落地摩擦
+        b.vy = -b.vy * 0.36
+        b.vx *= 0.92
       }
-      if (b.y >= floorY - 1) b.vx *= Math.max(0, 1 - 1.5 * dt) // 贴地滚动衰减
+      if (b.y >= floorY - 1) b.vx *= Math.max(0, 1 - 1.5 * dt)
       b.life -= dt
       if (b.life <= 0) b.active = false
     }
   }
 
-  draw(ctx: CanvasRenderingContext2D, radius = 7): void {
+  draw(ctx: CanvasRenderingContext2D, radius = 6.5): void {
     ctx.save()
     for (let i = 0; i < this.balls.length; i++) {
       const b = this.balls[i]
       if (!b.active || b.delay > 0) continue
       const g = ctx.createRadialGradient(b.x - 2, b.y - 2, 1, b.x, b.y, radius)
       g.addColorStop(0, '#ffffff')
-      g.addColorStop(0.5, '#ffd76e')
-      g.addColorStop(1, '#ff9f43')
+      g.addColorStop(0.45, '#f5d276')
+      g.addColorStop(1, '#b87d1a')
       ctx.fillStyle = g
       ctx.beginPath()
       ctx.arc(b.x, b.y, radius, 0, Math.PI * 2)

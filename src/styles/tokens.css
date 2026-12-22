@@ -1,0 +1,50 @@
+:root {
+  /* ── Surface Palette: Warm Obsidian Walnut & Emerald Lacquer ── */
+  --bg-room: #110f0d;
+  --bg-room-glow: #1d1914;
+  --bg-cabinet: #181512;
+  --bg-panel: #201c18;
+  --bg-panel-elevated: #28231d;
+  --bg-recess: #110f0d;
+  --bg-playfield: #0b1b17;
+
+  /* ── Brass & Mechanical Accents ── */
+  --brass-bright: #f5d276;
+  --brass: #cfa64c;
+  --brass-deep: #8c6b27;
+  --brass-tint: rgba(207, 166, 76, 0.14);
+  --brass-hairline: rgba(207, 166, 76, 0.24);
+  --brass-hairline-strong: rgba(245, 210, 118, 0.45);
+
+  /* ── Incandescent Signal Accents ── */
+  --vermilion: #e84d3d;
+  --vermilion-bright: #ff6b59;
+  --vermilion-deep: #9c2519;
+  --vermilion-tint: rgba(232, 77, 61, 0.16);
+
+  --jade: #45b892;
+  --jade-bright: #67d6b0;
+  --jade-tint: rgba(69, 184, 146, 0.14);
+
+  /* ── Typography Colors ── */
+  --ink-primary: #f5efe3;
+  --ink-secondary: #b6ab97;
+  --ink-muted: #7c7364;
+  --ink-dark: #16130f;
+
+  /* ── Typography ── */
+  --font-sans: 'Space Grotesk', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Space Grotesk', ui-monospace, monospace;
+
+  /* ── Radii & Depth ── */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  --shadow-cabinet: 0 28px 64px rgba(0, 0, 0, 0.65), 0 4px 16px rgba(0, 0, 0, 0.45);
+  --shadow-key: 0 4px 0 #0c0a08, 0 8px 16px rgba(0, 0, 0, 0.35);
+  --shadow-key-pressed: 0 1px 0 #0c0a08, 0 2px 6px rgba(0, 0, 0, 0.35);
+  --inset-highlight: inset 0 1px 0 rgba(255, 248, 228, 0.08);
+}

@@ -1,39 +1,39 @@
-import Taro from '@tarojs/taro'
 import { CONFIG } from '../config/config'
 import { StateMachine } from './core/stateMachine'
 import { createRng } from './core/rng'
 import type { GameMode, Phase, RoundContext, SettleResult } from './core/types'
-import { GameLoop, type CanvasLike } from './loop'
 import { PlinkoWorld } from './physics/world'
-import { createBoard } from './render/board'
+import { createBoard, type BoardLayout } from './render/board'
 import { Renderer } from './render/renderer'
 import { soundManager } from '../audio/soundManager'
 
 /**
- * GameEngine —— 粘合层：状态机 + 物理 + 渲染 + 触摸 + 主循环。
- *
- * React 边界约定：frame 内零 setState；对外只通过 machine 通知 + onSettle 回调。
+ * GameEngine —— 原生 Web Canvas 2D 引擎粘合层：
+ * 状态机 + 120Hz 固定子步物理 + 高清 DPR 渲染 + 触摸/鼠标/键盘输入 + 自适应 Resize。
  */
 
 export interface EngineHooks {
-  /** 结算落地（进 SETTLE 时调用一次）：由 store 应用退珠/出卡持久化 */
   onSettle?: (result: SettleResult, ctx: RoundContext) => void
-  /** 黄金钉微奖励 */
   onBumperReward?: (balls: number) => void
   getMode?: () => GameMode
 }
 
-/** 蓄力往返周期：力度条 0→1→0 往复（保留"时机"手感，防"必胜力道"） */
 const CHARGE_PERIOD_MS = 1600
-const SETTLE_WIN_MS = 1500
-const SETTLE_LOSE_MS = 800
+const SETTLE_WIN_MS = 1550
+const SETTLE_LOSE_MS = 850
+const MAX_FRAME_DT_MS = 50
 
 export class GameEngine {
   readonly sm: StateMachine
   readonly world: PlinkoWorld
   readonly renderer: Renderer
+  readonly layout: BoardLayout
+
+  private canvas: HTMLCanvasElement
+  private ctx2d: CanvasRenderingContext2D
   private rng = createRng()
-  private loop: GameLoop
+  private rafId: number | null = null
+  private lastTs = 0
   private acc = 0
   private power = 0.5
   private settleDoneAt = 0
@@ -41,44 +41,35 @@ export class GameEngine {
   private prevPhase: Phase = 'IDLE'
   private pausedAt = 0
   private hooks: EngineHooks
-  /** 画布物理尺寸（清全屏用） */
   private physW = 0
   private physH = 0
 
   constructor(
-    canvas: CanvasLike,
+    canvas: HTMLCanvasElement,
     cssWidth: number,
     cssHeight: number,
     hooks: EngineHooks = {}
   ) {
-    let dpr = 2
-    try {
-      dpr = Math.min((Taro as any).getWindowInfo?.()?.pixelRatio || Taro.getSystemInfoSync?.()?.pixelRatio || 2, 3)
-    } catch {
-      dpr = 2
-    }
-    this.hooks = hooks
-    // 自适应板高：保持 375 宽基准，按画布纵横比缩放高度（480~640 钳制）
-    // → scale ≈ cssW/375，棋盘宽度撑满、四周零留白
-    const targetH = Math.round((CONFIG.board.width * cssHeight) / cssWidth)
-    const layout = createBoard(targetH)
-    this.world = new PlinkoWorld(layout)
-    this.sm = new StateMachine({ rng: this.rng, getMode: hooks.getMode })
     const ctx2d = canvas.getContext('2d')
-    this.renderer = new Renderer(ctx2d, layout, this.world, this.sm)
+    if (!ctx2d) {
+      throw new Error('2D canvas context unavailable')
+    }
+    this.canvas = canvas
+    this.ctx2d = ctx2d
+    this.hooks = hooks
 
-    // 画布物理尺寸 + 逻辑坐标缩放（375 宽基准，按画布纵横比适配高度，居中）
-    canvas.width = Math.round(cssWidth * dpr)
-    canvas.height = Math.round(cssHeight * dpr)
-    this.physW = canvas.width
-    this.physH = canvas.height
-    const scale = Math.min(cssWidth / layout.width, cssHeight / layout.height)
-    const ox = (cssWidth - layout.width * scale) / 2
-    const oy = (cssHeight - layout.height * scale) / 2
-    ctx2d.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy)
+    const safeW = Math.max(240, cssWidth)
+    const safeH = Math.max(320, cssHeight)
+    const targetH = Math.round((CONFIG.board.width * safeH) / safeW)
+    this.layout = createBoard(targetH)
+    this.world = new PlinkoWorld(this.layout)
+    this.sm = new StateMachine({ rng: this.rng, getMode: hooks.getMode })
+    this.renderer = new Renderer(ctx2d, this.layout, this.world, this.sm)
+
+    this.resize(safeW, safeH)
 
     this.world.onPegHit = (x, y, nx, ny, depthRatio, speed) => {
-      const impactTrauma = Math.min(0.35, 0.08 + speed * 0.0003)
+      const impactTrauma = Math.min(0.32, 0.07 + speed * 0.00028)
       this.renderer.shake.addTrauma(impactTrauma)
       this.renderer.particles.spark(x, y, nx, ny, 4)
       soundManager.playBounce(depthRatio)
@@ -86,11 +77,11 @@ export class GameEngine {
 
     this.world.onBumperHit = (index) => {
       this.sm.dispatch({ t: 'BUMPER_HIT', index })
-      const px = layout.pegs[index * 3]
-      const py = layout.pegs[index * 3 + 1]
+      const px = this.layout.pegs[index * 3]
+      const py = this.layout.pegs[index * 3 + 1]
       this.renderer.celebrateBumper(px, py)
       soundManager.playBumper()
-      this.hooks.onBumperReward?.(CONFIG.bumpers?.rewardBalls ?? 1)
+      this.hooks.onBumperReward?.(CONFIG.bumpers.rewardBalls)
     }
 
     this.world.onLanded = (lane) => {
@@ -98,57 +89,91 @@ export class GameEngine {
         this.sm.dispatch({ t: 'LANDED', lane })
       }
     }
-    // 投珠滑入：每颗到位时清脆咔哒声（与 playCoin/playFeederRoll 不叠加）
-    this.renderer.onFeederArrive = () => soundManager.playRollTick(1.2)
+
+    this.renderer.onFeederArrive = () => soundManager.playRollTick(1.18)
     this.sm.subscribe((phase, ctx) => {
       this.onPhaseChange(phase, ctx)
     })
-    this.loop = new GameLoop(canvas, (dtMs) => this.frame(dtMs))
+  }
+
+  /** 响应容器尺寸变化，保持高分屏清晰渲染而不重建物理与状态机 */
+  resize(cssWidth: number, cssHeight: number): void {
+    const w = Math.max(240, cssWidth)
+    const h = Math.max(320, cssHeight)
+    const dpr = Math.min(window.devicePixelRatio || 2, 3)
+    this.canvas.width = Math.round(w * dpr)
+    this.canvas.height = Math.round(h * dpr)
+    this.physW = this.canvas.width
+    this.physH = this.canvas.height
+
+    const scale = Math.min(w / this.layout.width, h / this.layout.height)
+    const ox = (w - this.layout.width * scale) / 2
+    const oy = (h - this.layout.height * scale) / 2
+    this.ctx2d.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy)
   }
 
   start(): void {
-    this.loop.start()
+    if (this.rafId !== null) return
+    this.lastTs = 0
+    const tick = (ts: number) => {
+      if (this.rafId === null) return
+      const rawDt = this.lastTs ? ts - this.lastTs : 16.67
+      this.lastTs = ts
+      this.frame(Math.min(Math.max(rawDt, 1), MAX_FRAME_DT_MS))
+      this.rafId = requestAnimationFrame(tick)
+    }
+    this.rafId = requestAnimationFrame(tick)
   }
 
   destroy(): void {
-    this.loop.stop()
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId)
+      this.rafId = null
+    }
   }
 
   pause(): void {
     this.pausedAt = Date.now()
-    this.loop.stop()
+    this.destroy()
   }
 
   resume(): void {
     const awayMs = this.pausedAt ? Date.now() - this.pausedAt : 0
-    // PHYSICS 中离开超 3s：跳过动画直接按已定落点结算
     if (this.sm.phase === 'PHYSICS' && awayMs > 3000) {
       this.sm.dispatch({ t: 'LANDED', lane: this.sm.ctx.targetLane })
     }
     this.pausedAt = 0
-    this.loop.start()
+    this.start()
   }
 
-  // ---------- 触摸（整块画布 = 拉杆） ----------
-
-  handleTouchStart(): void {
+  handleChargeStart(): void {
     if (this.sm.phase === 'FIRE' || this.sm.phase === 'BET_WINDOW') {
-      this.sm.dispatch({ t: 'CHARGE_START' })
+      if (!this.sm.ctx.charging) {
+        this.sm.dispatch({ t: 'CHARGE_START' })
+      }
     }
   }
 
-  handleTouchEnd(): void {
+  handleChargeEnd(): void {
     if (this.sm.ctx.charging && this.sm.phase === 'FIRE') {
       this.power = this.chargePowerNow()
       this.sm.dispatch({ t: 'CHARGE_END', power: this.power })
     }
   }
 
-  /** 外部直接通过拉杆力度发射（支持拟真拖拽释放与快速连发；BET_WINDOW 自动确认投注） */
+  setExternalPower(power: number | null): void {
+    if (power === null) {
+      this.renderer.externalCharging = false
+      return
+    }
+    this.renderer.externalCharging = true
+    this.renderer.chargePower = Math.max(0, Math.min(1, power))
+  }
+
   launchWithPower(power: number): void {
     if (this.sm.phase === 'FIRE' || this.sm.phase === 'BET_WINDOW') {
+      this.renderer.externalCharging = false
       this.power = Math.max(0.1, Math.min(1, power))
-      soundManager.playPlungerRelease()
       if (!this.sm.ctx.charging) {
         this.sm.dispatch({ t: 'CHARGE_START' })
       }
@@ -156,7 +181,6 @@ export class GameEngine {
     }
   }
 
-  /** 触发小球入道滑入动画与音效 */
   triggerFeeder(count = 1): void {
     this.renderer.triggerFeederAnimation(count)
     soundManager.playFeederRoll()
@@ -166,35 +190,29 @@ export class GameEngine {
     this.renderer.ballSkin = { color, glow }
   }
 
-  /** 当前蓄力值（力度条往返） */
   private chargePowerNow(): number {
     const held = Date.now() - this.sm.ctx.chargeStartTs
     const ph = (held % CHARGE_PERIOD_MS) / (CHARGE_PERIOD_MS / 2)
     return Math.max(0, Math.min(1, ph <= 1 ? ph : 2 - ph))
   }
 
-  // ---------- 主循环 ----------
-
   private frame(dtMs: number): void {
     const now = Date.now()
     this.sm.tick(now)
 
-    // 倍数滚动：每 110ms 一次跳动音，音调随进度上扬（渲染层同步翻数）
     if (this.sm.phase === 'ROLL_MULT') {
       const total = CONFIG.mult.rollAnimMs
       const elapsed = Math.max(0, total - Math.max(0, this.sm.ctx.rollEndTs - now))
       if (now - this.lastRollTickAt >= 110) {
         this.lastRollTickAt = now
-        soundManager.playRollTick(0.9 + 0.5 * Math.min(1, elapsed / total))
+        soundManager.playRollTick(0.9 + 0.52 * Math.min(1, elapsed / total))
       }
     }
 
-    // 结算动画时长 → 自动 SETTLE_DONE
     if (this.sm.phase === 'SETTLE' && now >= this.settleDoneAt) {
       this.sm.dispatch({ t: 'SETTLE_DONE' })
     }
 
-    // 固定步长子步进（封顶 4）
     const fixedMs = CONFIG.physics.fixedDt * 1000
     this.acc = Math.min(this.acc + dtMs, fixedMs * CONFIG.physics.maxSubSteps)
     let steps = 0
@@ -211,10 +229,7 @@ export class GameEngine {
     this.renderer.draw(this.physW, this.physH)
   }
 
-  // ---------- 状态机 → 引擎联动 ----------
-
   private onPhaseChange(phase: Phase, ctx: RoundContext): void {
-    // 只在"阶段变化"时动作（ctx 微调通知会重复触发同 phase）
     const changed = phase !== this.prevPhase
     const prev = this.prevPhase
     this.prevPhase = phase
@@ -225,7 +240,7 @@ export class GameEngine {
     }
 
     if (phase === 'BET_WINDOW' && prev === 'ROLL_MULT') {
-      soundManager.playRollTick(1.8) // 锁定咔哒
+      soundManager.playRollTick(1.85)
     }
 
     if (phase === 'PHYSICS') {
@@ -241,7 +256,7 @@ export class GameEngine {
         this.renderer.celebrate(ctx.targetLane, r.winBalls)
         soundManager.playWin()
         if (r.winBalls > 0) {
-          soundManager.playPayoutStream(Math.min(12, Math.max(3, Math.floor(r.winBalls / 5))))
+          soundManager.playPayoutStream(Math.min(10, Math.max(3, Math.floor(r.winBalls / 5))))
         }
         if (ctx.feverActive) soundManager.playFever()
       }

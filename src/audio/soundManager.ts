@@ -1,37 +1,32 @@
-import Taro from '@tarojs/taro'
-
 /**
- * 街机音效与触感管理器：
- * 采用 Web Audio 合成器 + 小程序触感震动（零网络资产开销，毫秒级响应）。
- * 极致健壮：支持微信小程序、H5、模拟器多环境安全降级，全方法异常吞吐与无声降级，绝不阻断业务。
+ * 纯 Web Audio API 机械街机合成音效与触感管理器：
+ * 零外部音频资源，毫秒级低延迟响应；模拟铜钉清脆撞击、弹簧棘轮、电磁弹射与钢珠落盘声。
  */
 
-const PENTATONIC_FREQS = [523.25, 659.25, 783.99, 880.0, 1046.5, 1318.51]
+const PENTATONIC_FREQS = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66]
 
 class SoundManager {
-  private ctx: any = null
+  private ctx: AudioContext | null = null
   private enabled = true
   private hapticsEnabled = true
 
-  constructor() {
-    this.initAudioContext()
-  }
-
-  private initAudioContext(): void {
-    try {
-      if (typeof Taro !== 'undefined' && typeof (Taro as any).createWebAudioContext === 'function') {
-        this.ctx = (Taro as any).createWebAudioContext()
-      } else if (typeof (globalThis as any).wx !== 'undefined' && typeof (globalThis as any).wx.createWebAudioContext === 'function') {
-        this.ctx = (globalThis as any).wx.createWebAudioContext()
-      } else if (typeof window !== 'undefined') {
-        const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext
+  private ensureCtx(): AudioContext | null {
+    if (typeof window === 'undefined') return null
+    if (!this.ctx) {
+      try {
+        const AudioCtx =
+          window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
         if (AudioCtx) {
           this.ctx = new AudioCtx()
         }
+      } catch {
+        this.ctx = null
       }
-    } catch {
-      this.ctx = null
     }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {})
+    }
+    return this.ctx
   }
 
   setSoundEnabled(val: boolean): void {
@@ -50,340 +45,308 @@ class SoundManager {
     return this.hapticsEnabled
   }
 
-  private resumeCtx(): void {
+  vibrate(type: 'light' | 'medium' | 'heavy' = 'light'): void {
+    if (!this.hapticsEnabled) return
     try {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume?.().catch?.(() => {})
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        const ms = type === 'heavy' ? 28 : type === 'medium' ? 14 : 7
+        navigator.vibrate(ms)
       }
-    } catch {}
+    } catch {
+      // ignore unsupported browsers
+    }
   }
 
-  /** 投币/加注音效：清脆的金币入槽声 */
+  /** 投珠入槽：金属钢珠叮当双音 */
   playCoin(): void {
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
+      const now = ctx.currentTime
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
       osc.type = 'sine'
-      osc.frequency.setValueAtTime(987.77, now) // B5
-      osc.frequency.setValueAtTime(1318.51, now + 0.08) // E6
-      gain.gain.setValueAtTime(0.18, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25)
+      osc.frequency.setValueAtTime(1046.5, now)
+      osc.frequency.setValueAtTime(1396.91, now + 0.065)
+      gain.gain.setValueAtTime(0.14, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22)
       osc.connect(gain)
-      gain.connect(this.ctx.destination)
+      gain.connect(ctx.destination)
       osc.start(now)
-      osc.stop(now + 0.25)
+      osc.stop(now + 0.23)
     } catch {}
   }
 
-  /** 弹珠碰钉音效：根据下落深度比 (0~1) 映射五音阶梯升调 */
+  /** 撞击黄铜钉：清脆五声音阶金属微响（带泛音） */
   playBounce(depthFactor = 0.5): void {
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
-      osc.type = 'triangle'
-
+      const now = ctx.currentTime
       const idx = Math.min(
         PENTATONIC_FREQS.length - 1,
         Math.max(0, Math.floor(depthFactor * PENTATONIC_FREQS.length))
       )
-      const baseFreq = PENTATONIC_FREQS[idx] * (0.95 + Math.random() * 0.1)
+      const baseFreq = PENTATONIC_FREQS[idx] * (0.97 + Math.random() * 0.06)
 
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
       osc.frequency.setValueAtTime(baseFreq, now)
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.7, now + 0.04)
-      gain.gain.setValueAtTime(0.12, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05)
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.82, now + 0.05)
+      gain.gain.setValueAtTime(0.11, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055)
       osc.connect(gain)
-      gain.connect(this.ctx.destination)
+      gain.connect(ctx.destination)
       osc.start(now)
-      osc.stop(now + 0.05)
+      osc.stop(now + 0.06)
     } catch {}
   }
 
-  /** 撞击黄金蘑菇钉：强弹性爆破混响声 */
+  /** 撞击黄金蘑菇钉：强弹力共鸣钟声 */
   playBumper(): void {
-    if (this.hapticsEnabled) {
-      try {
-        Taro.vibrateShort({ type: 'medium' })
-      } catch {}
-    }
+    this.vibrate('medium')
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
-      osc.type = 'sine'
-      osc.frequency.setValueAtTime(440, now)
-      osc.frequency.exponentialRampToValueAtTime(1760, now + 0.12)
-      gain.gain.setValueAtTime(0.28, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3)
-      osc.connect(gain)
-      gain.connect(this.ctx.destination)
-      osc.start(now)
-      osc.stop(now + 0.3)
-    } catch {}
-  }
-
-  /** 机械拉杆下拉时的齿轮棘轮卡滞音（Ratchet Click） */
-  playRatchetClick(powerRatio = 0.5): void {
-    if (this.hapticsEnabled) {
-      try {
-        Taro.vibrateShort({ type: 'light' })
-      } catch {}
-    }
-    if (!this.enabled) return
-    try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
-      osc.type = 'sawtooth'
-      const freq = 400 + powerRatio * 600
-      osc.frequency.setValueAtTime(freq, now)
-      gain.gain.setValueAtTime(0.08, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.02)
-      osc.connect(gain)
-      gain.connect(this.ctx.destination)
-      osc.start(now)
-      osc.stop(now + 0.02)
-    } catch {}
-  }
-
-  /** 机械拉杆猛烈释放回弹声（CLACK-SNAP） */
-  playPlungerRelease(): void {
-    if (this.hapticsEnabled) {
-      try {
-        Taro.vibrateShort({ type: 'heavy' })
-      } catch {}
-    }
-    if (!this.enabled) return
-    try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-
-      // 金属击发重低音
-      const osc1 = this.ctx.createOscillator()
-      const gain1 = this.ctx.createGain()
-      osc1.type = 'triangle'
-      osc1.frequency.setValueAtTime(160, now)
-      osc1.frequency.exponentialRampToValueAtTime(40, now + 0.18)
-      gain1.gain.setValueAtTime(0.35, now)
-      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.2)
-      osc1.connect(gain1)
-      gain1.connect(this.ctx.destination)
+      const now = ctx.currentTime
+      const osc1 = ctx.createOscillator()
+      const osc2 = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc1.type = 'sine'
+      osc2.type = 'triangle'
+      osc1.frequency.setValueAtTime(523.25, now)
+      osc1.frequency.exponentialRampToValueAtTime(1567.98, now + 0.11)
+      osc2.frequency.setValueAtTime(1046.5, now)
+      osc2.frequency.exponentialRampToValueAtTime(2093, now + 0.11)
+      gain.gain.setValueAtTime(0.22, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28)
+      osc1.connect(gain)
+      osc2.connect(gain)
+      gain.connect(ctx.destination)
       osc1.start(now)
-      osc1.stop(now + 0.2)
-
-      // 弹簧回弹高频杂音
-      const osc2 = this.ctx.createOscillator()
-      const gain2 = this.ctx.createGain()
-      osc2.type = 'sawtooth'
-      osc2.frequency.setValueAtTime(800, now)
-      osc2.frequency.linearRampToValueAtTime(300, now + 0.12)
-      gain2.gain.setValueAtTime(0.15, now)
-      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
-      osc2.connect(gain2)
-      gain2.connect(this.ctx.destination)
       osc2.start(now)
-      osc2.stop(now + 0.14)
+      osc1.stop(now + 0.29)
+      osc2.stop(now + 0.29)
     } catch {}
   }
 
-  /** 发射小球出膛音效 */
+  /** 机械拉杆棘轮咔嗒音 */
+  playRatchetClick(powerRatio = 0.5): void {
+    this.vibrate('light')
+    if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
+    try {
+      const now = ctx.currentTime
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'square'
+      osc.frequency.setValueAtTime(340 + powerRatio * 560, now)
+      gain.gain.setValueAtTime(0.055, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.022)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.025)
+    } catch {}
+  }
+
+  /** 弹簧拉杆释放：重低音击发 + 钢簧回弹 */
+  playPlungerRelease(): void {
+    this.vibrate('heavy')
+    if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
+    try {
+      const now = ctx.currentTime
+      const osc1 = ctx.createOscillator()
+      const gain1 = ctx.createGain()
+      osc1.type = 'triangle'
+      osc1.frequency.setValueAtTime(170, now)
+      osc1.frequency.exponentialRampToValueAtTime(42, now + 0.16)
+      gain1.gain.setValueAtTime(0.32, now)
+      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+      osc1.connect(gain1)
+      gain1.connect(ctx.destination)
+      osc1.start(now)
+      osc1.stop(now + 0.19)
+
+      const osc2 = ctx.createOscillator()
+      const gain2 = ctx.createGain()
+      osc2.type = 'sawtooth'
+      osc2.frequency.setValueAtTime(720, now)
+      osc2.frequency.exponentialRampToValueAtTime(240, now + 0.1)
+      gain2.gain.setValueAtTime(0.1, now)
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.11)
+      osc2.connect(gain2)
+      gain2.connect(ctx.destination)
+      osc2.start(now)
+      osc2.stop(now + 0.12)
+    } catch {}
+  }
+
   playLaunch(): void {
     this.playPlungerRelease()
   }
 
-  /** 投珠进道流珠音效 */
+  /** 投珠轨道上行滑动音 */
   playFeederRoll(): void {
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
+      const now = ctx.currentTime
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
       osc.type = 'sine'
-      osc.frequency.setValueAtTime(600, now)
-      osc.frequency.linearRampToValueAtTime(1200, now + 0.08)
-      gain.gain.setValueAtTime(0.1, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12)
+      osc.frequency.setValueAtTime(520, now)
+      osc.frequency.linearRampToValueAtTime(1120, now + 0.08)
+      gain.gain.setValueAtTime(0.08, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1)
       osc.connect(gain)
-      gain.connect(this.ctx.destination)
+      gain.connect(ctx.destination)
       osc.start(now)
-      osc.stop(now + 0.12)
+      osc.stop(now + 0.11)
     } catch {}
   }
 
-  /** 出球瀑布连续喷珠声 */
-  playPayoutStream(count = 4): void {
+  /** 中奖钢珠哗啦落盘声 */
+  playPayoutStream(count = 5): void {
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const actualCount = Math.min(count, 8)
+      const actualCount = Math.min(count, 10)
       for (let i = 0; i < actualCount; i++) {
-        const now = this.ctx.currentTime + i * 0.05
-        const osc = this.ctx.createOscillator()
-        const gain = this.ctx.createGain()
+        const now = ctx.currentTime + i * 0.048
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
         osc.type = 'sine'
-        osc.frequency.setValueAtTime(1400 + Math.random() * 400, now)
-        gain.gain.setValueAtTime(0.09, now)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04)
+        osc.frequency.setValueAtTime(1480 + Math.random() * 420, now)
+        gain.gain.setValueAtTime(0.08, now)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045)
         osc.connect(gain)
-        gain.connect(this.ctx.destination)
+        gain.connect(ctx.destination)
         osc.start(now)
-        osc.stop(now + 0.04)
+        osc.stop(now + 0.05)
       }
     } catch {}
   }
 
-  /** 翻牌风切声 */
+  /** 翻牌清脆风切声 */
   playCardFlip(): void {
-    if (this.hapticsEnabled) {
-      try {
-        Taro.vibrateShort({ type: 'light' })
-      } catch {}
-    }
+    this.vibrate('light')
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
+      const now = ctx.currentTime
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
       osc.type = 'sine'
-      osc.frequency.setValueAtTime(300, now)
-      osc.frequency.exponentialRampToValueAtTime(1500, now + 0.15)
-      gain.gain.setValueAtTime(0.18, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2)
+      osc.frequency.setValueAtTime(360, now)
+      osc.frequency.exponentialRampToValueAtTime(1420, now + 0.12)
+      gain.gain.setValueAtTime(0.15, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16)
       osc.connect(gain)
-      gain.connect(this.ctx.destination)
+      gain.connect(ctx.destination)
       osc.start(now)
-      osc.stop(now + 0.2)
+      osc.stop(now + 0.17)
     } catch {}
   }
 
-  /** SSR 锦鲤抽卡全屏爆鸣交响乐 */
+  /** SSR/SR 稀有卡华丽琶音 */
   playSSRShine(): void {
-    if (this.hapticsEnabled) {
-      try {
-        Taro.vibrateShort({ type: 'heavy' })
-      } catch {}
-    }
+    this.vibrate('heavy')
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
       const arpeggio = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
       arpeggio.forEach((f, i) => {
-        const now = (this.ctx?.currentTime ?? 0) + i * 0.08
-        const osc = this.ctx.createOscillator()
-        const gain = this.ctx.createGain()
+        const now = ctx.currentTime + i * 0.075
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
         osc.type = 'triangle'
         osc.frequency.setValueAtTime(f, now)
-        gain.gain.setValueAtTime(0.24, now)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4)
+        gain.gain.setValueAtTime(0.2, now)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
         osc.connect(gain)
-        gain.connect(this.ctx.destination)
+        gain.connect(ctx.destination)
         osc.start(now)
-        osc.stop(now + 0.42)
+        osc.stop(now + 0.38)
       })
     } catch {}
   }
 
-  /** 倍数转盘跳动声（freqRatio 升调：滚动中随进度上扬） */
+  /** 倍数滚轮机械拨片声 */
   playRollTick(freqRatio = 1): void {
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
-      osc.type = 'square'
-      osc.frequency.setValueAtTime(1200 * freqRatio, now)
-      gain.gain.setValueAtTime(0.06, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03)
+      const now = ctx.currentTime
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(980 * freqRatio, now)
+      gain.gain.setValueAtTime(0.065, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028)
       osc.connect(gain)
-      gain.connect(this.ctx.destination)
+      gain.connect(ctx.destination)
       osc.start(now)
       osc.stop(now + 0.03)
     } catch {}
   }
 
-  /** 中奖胜利音效：三连音和弦 */
+  /** 中奖胜利大调和弦 */
   playWin(): void {
-    if (this.hapticsEnabled) {
-      try {
-        Taro.vibrateShort({ type: 'heavy' })
-      } catch {}
-    }
+    this.vibrate('heavy')
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
       const freqs = [523.25, 659.25, 783.99, 1046.5]
       freqs.forEach((f, idx) => {
-        const now = (this.ctx?.currentTime ?? 0) + idx * 0.09
-        const osc = this.ctx.createOscillator()
-        const gain = this.ctx.createGain()
+        const now = ctx.currentTime + idx * 0.08
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
         osc.type = 'triangle'
         osc.frequency.setValueAtTime(f, now)
-        gain.gain.setValueAtTime(0.2, now)
+        gain.gain.setValueAtTime(0.18, now)
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28)
         osc.connect(gain)
-        gain.connect(this.ctx.destination)
+        gain.connect(ctx.destination)
         osc.start(now)
         osc.stop(now + 0.3)
       })
     } catch {}
   }
 
-  /** 狂热 FEVER / 开心30秒触发警报 */
+  /** FEVER 狂热触发号角 */
   playFever(): void {
-    if (this.hapticsEnabled) {
-      try {
-        Taro.vibrateShort({ type: 'heavy' })
-      } catch {}
-    }
+    this.vibrate('heavy')
     if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
     try {
-      this.resumeCtx()
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
-      osc.type = 'sawtooth'
+      const now = ctx.currentTime
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
       osc.frequency.setValueAtTime(587.33, now)
-      osc.frequency.linearRampToValueAtTime(880, now + 0.15)
-      osc.frequency.linearRampToValueAtTime(587.33, now + 0.3)
-      osc.frequency.linearRampToValueAtTime(1174.66, now + 0.45)
-      gain.gain.setValueAtTime(0.22, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6)
+      osc.frequency.linearRampToValueAtTime(880, now + 0.14)
+      osc.frequency.linearRampToValueAtTime(1174.66, now + 0.32)
+      gain.gain.setValueAtTime(0.2, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5)
       osc.connect(gain)
-      gain.connect(this.ctx.destination)
+      gain.connect(ctx.destination)
       osc.start(now)
-      osc.stop(now + 0.6)
-    } catch {}
-  }
-
-  /** 触发震动 */
-  vibrate(type: 'light' | 'medium' | 'heavy' = 'light'): void {
-    if (!this.hapticsEnabled) return
-    try {
-      Taro.vibrateShort({ type })
+      osc.stop(now + 0.52)
     } catch {}
   }
 }

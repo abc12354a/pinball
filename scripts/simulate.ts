@@ -14,7 +14,7 @@ import { CONFIG } from '../src/config/config'
 import { mulberry32 } from '../src/game/core/rng'
 import { computeSettle, isWin, pickLane, rollMult } from '../src/game/core/lottery'
 
-const N = parseInt(process.argv.find((a, i, arr) => arr[i - 1] === '--n') ?? String(100000), 10)
+const N = parseInt(process.argv.find((_a, i, arr) => arr[i - 1] === '--n') ?? String(100000), 10)
 const rng = mulberry32(20260921)
 
 interface MultStat {

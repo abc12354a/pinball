@@ -1,114 +1,76 @@
-import { View, Text } from '@tarojs/components'
-import Taro from '@tarojs/taro'
 import { CONFIG } from '../../config/config'
 import type { GameStore } from '../../store/gameStore'
 import { soundManager } from '../../audio/soundManager'
-import './SupplyModal.scss'
+import { SupplyIcon } from '../Icons'
+import ModalShell from './ModalShell'
 
-interface SupplyModalProps {
+export interface SupplyModalProps {
   store: GameStore
   onClose: () => void
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'warn') => void
 }
 
-export default function SupplyModal({ store, onClose }: SupplyModalProps) {
+export default function SupplyModal({ store, onClose, onNotify }: SupplyModalProps) {
   const p = store.player
-  const isRescueEligible = p.balls <= CONFIG.rescue.minBallsTrigger && p.dailyRescuesLeft > 0
+  const rescueEligible = p.balls <= CONFIG.rescue.minBallsTrigger && p.dailyRescuesLeft > 0
 
   const handleRescue = () => {
     if (store.claimRescue()) {
       soundManager.playWin()
-      Taro.showToast({ title: `老板请客：+${CONFIG.rescue.ballsGiven} 弹珠！`, icon: 'none' })
+      onNotify(`老板请客救济金到账 +${CONFIG.rescue.ballsGiven} 弹珠`, 'success')
     } else {
-      Taro.showToast({ title: '当前暂不满足救济金领取条件', icon: 'none' })
+      onNotify('仅在弹珠 ≤ 5 颗且今日尚有次数时可领取', 'warn')
     }
   }
 
   const handleRefill = (n: number) => {
     store.refill(n)
     soundManager.playCoin()
-    Taro.showToast({ title: `补给到账 +${n} 弹珠`, icon: 'none' })
+    onNotify(`补给已到账 +${n} 颗弹珠`, 'success')
   }
 
   return (
-    <View className="arcade-modal-mask" onClick={onClose}>
-      <View className="arcade-modal-card" onClick={(e) => e.stopPropagation()}>
-        <View className="modal-header">
-          <View className="modal-title">
-            <Text>🛍️</Text>
-            <Text>弹珠补给与救济站</Text>
-          </View>
-          <View className="modal-close-btn" onClick={onClose}>
-            ×
-          </View>
-        </View>
+    <ModalShell title="弹珠补给与救济站" icon={<SupplyIcon size={18} />} onClose={onClose}>
+      <div className="list-stack">
+        <div className={`list-row-card ${rescueEligible ? 'highlight' : ''}`}>
+          <div className="row-info">
+            <div className="row-title">老板请客 · 应急救济金</div>
+            <div className="row-sub">
+              余珠 ≤ {CONFIG.rescue.minBallsTrigger} 颗时免费领取 · 今日剩余 {p.dailyRescuesLeft} 次
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn-brass"
+            disabled={!rescueEligible}
+            style={{ flexShrink: 0 }}
+            onClick={handleRescue}
+          >
+            +{CONFIG.rescue.ballsGiven} 珠
+          </button>
+        </div>
 
-        <View className="modal-content-scroll">
-          <View className="supply-grid">
-            <View className={`supply-box ${isRescueEligible ? 'highlight' : ''}`}>
-              <View className="sb-left">
-                <Text className="sb-icon">🆘</Text>
-                <View className="sb-info">
-                  <Text className="sb-title">老板请客救济金</Text>
-                  <Text className="sb-desc">
-                    弹珠少于 5 颗时可领 · 今日剩余 {p.dailyRescuesLeft} 次
-                  </Text>
-                </View>
-              </View>
-              <View
-                className={`sb-btn primary ${isRescueEligible ? '' : 'disabled'}`}
-                onClick={handleRescue}
-              >
-                +100 珠
-              </View>
-            </View>
-
-            <View className="supply-box">
-              <View className="sb-left">
-                <Text className="sb-icon">☕</Text>
-                <View className="sb-info">
-                  <Text className="sb-title">休闲补充装</Text>
-                  <Text className="sb-desc">自娱体验免充值补给</Text>
-                </View>
-              </View>
-              <View className="sb-btn" onClick={() => handleRefill(100)}>
-                +100 珠
-              </View>
-            </View>
-
-            <View className="supply-box">
-              <View className="sb-left">
-                <Text className="sb-icon">📦</Text>
-                <View className="sb-info">
-                  <Text className="sb-title">大号补给箱</Text>
-                  <Text className="sb-desc">尽兴畅玩加倍痛快</Text>
-                </View>
-              </View>
-              <View className="sb-btn" onClick={() => handleRefill(300)}>
-                +300 珠
-              </View>
-            </View>
-
-            <View className="supply-box">
-              <View className="sb-left">
-                <Text className="sb-icon">💎</Text>
-                <View className="sb-info">
-                  <Text className="sb-title">千珠狂欢包</Text>
-                  <Text className="sb-desc">满仓弹珠尽情下注</Text>
-                </View>
-              </View>
-              <View className="sb-btn" onClick={() => handleRefill(1000)}>
-                +1000 珠
-              </View>
-            </View>
-          </View>
-        </View>
-
-        <View className="modal-footer">
-          <View className="modal-btn primary" onClick={onClose}>
-            完成
-          </View>
-        </View>
-      </View>
-    </View>
+        {[
+          { amount: 100, title: '标准体验装', desc: '单机休闲版免费补充，随玩随补' },
+          { amount: 300, title: '机厅加量盒', desc: '适合连续冲刺高倍与连击 FEVER' },
+          { amount: 1000, title: '满仓千珠桶', desc: '畅快测试 50 颗 MAX 满注手感' }
+        ].map((pack) => (
+          <div key={pack.amount} className="list-row-card">
+            <div className="row-info">
+              <div className="row-title">{pack.title}</div>
+              <div className="row-sub">{pack.desc}</div>
+            </div>
+            <button
+              type="button"
+              className="btn-ghost tabular"
+              style={{ flexShrink: 0 }}
+              onClick={() => handleRefill(pack.amount)}
+            >
+              +{pack.amount} 珠
+            </button>
+          </div>
+        ))}
+      </div>
+    </ModalShell>
   )
 }
