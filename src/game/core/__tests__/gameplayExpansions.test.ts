@@ -158,7 +158,7 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     }
   })
 
-  it('钱包积分购买与消耗道具、止损返还及保底参与积分入账正确', () => {
+  it('钱包积分购买与消耗道具、止损返还、未中奖零积分及纯弹珠换积分入账正确', () => {
     const p = createPlayer()
     p.points = 30
     expect(buyGadget(p, 'extra_lamp')).toBe(true)
@@ -179,14 +179,33 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     )!
     sm.ctx.targetLane = unlit
     sm.dispatch({ t: 'LANDED', lane: unlit })
-    expect(sm.ctx.lastSettle?.winPoints).toBe(2) // 20 / 10 = 2 保底积分
+    // 未中奖不产生任何积分
+    expect(sm.ctx.lastSettle?.winPoints).toBe(0)
+    expect(sm.ctx.lastSettle?.totalPoints).toBe(0)
 
     applySettle(p, { ...sm.ctx.lastSettle!, refundedBalls: 12 }, sm.ctx)
     expect(p.balls).toBe(beforeBalls + 12)
-    expect(p.points).toBe(beforePts + 2)
+    expect(p.points).toBe(beforePts)
+
+    // 即使抽中 SSR 卡，积分也严格只按 winBalls 换算
+    const ptsBeforeWin = p.points
+    applySettle(
+      p,
+      {
+        isWin: true,
+        winBalls: 80,
+        winPoints: 8,
+        totalPoints: 8,
+        cards: 1,
+        cardIds: ['legend']
+      },
+      sm.ctx
+    )
+    expect(p.cards['legend']).toBe(1)
+    expect(p.points).toBe(ptsBeforeWin + 8)
   })
 
-  it('第二期：滑动奖励门（Bonus Gate）在弹珠模式即时 +2× 倍数，在卡片模式 +1 赠卡', () => {
+  it('第二期：滑动奖励门（Bonus Gate）即时 +2× 倍数，且积分按加倍后总退珠计算', () => {
     const { sm, clock } = makeMachine(77)
     sm.dispatch({ t: 'INSERT', n: 10 })
     sm.dispatch({ t: 'CONFIRM_BET' })
@@ -202,8 +221,12 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     const litLane = sm.ctx.litLanes[0]
     sm.ctx.targetLane = litLane
     sm.dispatch({ t: 'LANDED', lane: litLane })
+    const expectedBalls = 10 * (baseMult + CONFIG.bonusGate.multBonus)
     expect(sm.ctx.lastSettle?.bonusGateTriggered).toBe(true)
-    expect(sm.ctx.lastSettle?.winBalls).toBe(10 * (baseMult + CONFIG.bonusGate.multBonus))
+    expect(sm.ctx.lastSettle?.winBalls).toBe(expectedBalls)
+    expect(sm.ctx.lastSettle?.totalPoints).toBe(
+      Math.max(1, Math.floor(expectedBalls / CONFIG.card.ballWinPointsDivisor))
+    )
   })
 
   it('第二期：NO.07 狂暴高倍机（4×-20× + 4颗弹跳钉）全 12 轨零瞬移纯物理', () => {
@@ -240,7 +263,7 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     }
   })
 
-  it('第二期：NO.09 集卡专机翡翠抽卡槽（0/11号轨）未中红灯保底送 1 卡 + 3 分 & 钱包解锁机台', () => {
+  it('第二期：NO.09 集卡专机翡翠抽卡槽（0/11号轨）未中红灯送 1 图鉴卡且不额外加积分', () => {
     const p = createPlayer()
     p.points = 40
     expect(unlockMachine(p, 'collector')).toBe(true)
@@ -265,6 +288,7 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     expect(sm.ctx.lastSettle?.collectorSlotHit).toBe(true)
     expect(sm.ctx.lastSettle?.cards).toBe(1)
     expect(sm.ctx.lastSettle?.cardIds.length).toBe(1)
-    expect(sm.ctx.lastSettle?.winPoints).toBeGreaterThanOrEqual(CONFIG.card.collectorSlotBonusPoints)
+    expect(sm.ctx.lastSettle?.winPoints).toBe(0)
+    expect(sm.ctx.lastSettle?.totalPoints).toBe(0)
   })
 })

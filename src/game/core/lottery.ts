@@ -1,5 +1,5 @@
 import { CONFIG, type CardDef, type MachineDef } from '../../config/config'
-import type { GameMode, SettleResult } from './types'
+import type { SettleResult } from './types'
 import type { RNG } from './rng'
 
 /**
@@ -16,6 +16,12 @@ export function weightedPick(rng: RNG, weights: readonly number[]): number {
     if (r < 0) return i
   }
   return weights.length - 1
+}
+
+/** 积分换算唯一规则：仅按获得的弹珠数换算积分 */
+export function calcWinPoints(winBalls: number, cfg: typeof CONFIG = CONFIG): number {
+  if (winBalls <= 0) return 0
+  return Math.max(1, Math.floor(winBalls / cfg.card.ballWinPointsDivisor))
 }
 
 export function rollMult(
@@ -91,7 +97,6 @@ export function pickAdjacentUnlitLane(
 export interface PickLaneOpts {
   mult: number
   power: number
-  mode: GameMode
   litLanesOverride?: readonly number[]
   hitRateBoost?: number
   fixedWinChance?: number
@@ -126,9 +131,7 @@ export function pickLane(
     return pickInGroup(rng, weights, lit, rng() < opts.fixedWinChance)
   }
 
-  let totalBoost = 1
-  if (opts.mode === 'card') totalBoost *= cfg.card.cardModeRateBoost
-  if (opts.hitRateBoost && opts.hitRateBoost > 1) totalBoost *= opts.hitRateBoost
+  const totalBoost = opts.hitRateBoost && opts.hitRateBoost > 1 ? opts.hitRateBoost : 1
 
   if (totalBoost > 1 && lit.length > 0 && litTotal > 0) {
     const H = litTotal / (litTotal + offTotal)
@@ -161,14 +164,14 @@ function offTotalOf(weights: number[], lit: number[]): number {
   return t
 }
 
-/** 根据倍数与机台稀有度倍率加权抽卡 */
+/** 根据倍数与机台稀有度微幅倍率加权抽卡（R/SR/SSR 仍保持高难度） */
 export function drawCardForMult(
   rng: RNG,
   mult: number,
   pool: readonly CardDef[] = CONFIG.cardPool,
   machineRarityBoost = 1
 ): CardDef {
-  const multBoost = mult >= 10 ? 2.0 : mult >= 8 ? 1.6 : mult >= 6 ? 1.35 : 1
+  const multBoost = mult >= 16 ? 1.35 : mult >= 10 ? 1.2 : mult >= 8 ? 1.1 : 1
   const rareBoost = multBoost * machineRarityBoost
   if (rareBoost <= 1) return drawCard(rng, pool)
   const weights = pool.map((c) => (c.rarity === 'N' ? c.weight : c.weight * rareBoost))
@@ -180,7 +183,6 @@ export function computeSettle(
   bet: number,
   mult: number,
   lane: number,
-  mode: GameMode,
   cfg: typeof CONFIG = CONFIG,
   customLit?: readonly number[],
   machine?: MachineDef
@@ -191,44 +193,23 @@ export function computeSettle(
   }
 
   const rarityBoost = machine?.cardRarityBoost ?? 1
-
-  if (mode === 'card') {
-    const baseMin = bet >= 30 ? 3 : bet >= 15 ? 2 : 1
-    const rawCount = baseMin + (rng() < 0.5 ? 1 : 0) + (machine?.cardBonusDraw ?? 0)
-    const count = Math.min(cfg.card.maxCardsPerRound, rawCount)
-    const cardIds: string[] = []
-    let cardPts = 0
-    for (let i = 0; i < count; i++) {
-      const card = drawCardForMult(rng, mult, cfg.cardPool, rarityBoost)
-      cardIds.push(card.id)
-      cardPts += card.points
-    }
-    const winPoints = Math.max(1, Math.floor((bet * mult) / cfg.card.cardWinPointsDivisor))
-    return {
-      isWin: true,
-      winBalls: 0,
-      winPoints,
-      totalPoints: winPoints + cardPts,
-      cards: count,
-      cardIds
-    }
-  }
-
   const winBalls = bet * mult
-  const cards = Math.min(Math.floor(winBalls / cfg.card.perCard), cfg.card.maxCardsPerRound)
+  const baseCards = Math.floor(winBalls / cfg.card.perCard)
+  const cards =
+    baseCards > 0
+      ? Math.min(baseCards + (machine?.cardBonusDraw ?? 0), cfg.card.maxCardsPerRound)
+      : 0
   const cardIds: string[] = []
-  let cardPts = 0
   for (let i = 0; i < cards; i++) {
     const card = drawCardForMult(rng, mult, cfg.cardPool, rarityBoost)
     cardIds.push(card.id)
-    cardPts += card.points
   }
-  const winPoints = Math.max(1, Math.floor(winBalls / cfg.card.ballWinPointsDivisor))
+  const winPoints = calcWinPoints(winBalls, cfg)
   return {
     isWin: true,
     winBalls,
     winPoints,
-    totalPoints: winPoints + cardPts,
+    totalPoints: winPoints,
     cards,
     cardIds
   }

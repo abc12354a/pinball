@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { CONFIG, getMachineDef, type GadgetId, type MachineId } from './config/config'
-import type { GameMode } from './game/core/types'
 import { GameEngine } from './game/GameEngine'
 import { soundManager } from './audio/soundManager'
 import { GameStore, useGameStore } from './store/gameStore'
@@ -66,26 +65,23 @@ export default function App() {
       },
       onBumperReward: store.handleBumperReward,
       onBumperOverdrive: (bonusBalls) => {
-        store.handleBumperReward(bonusBalls)
-        notify(`黄金钉充能满格！弹珠喷泉 +${bonusBalls} 珠`, 'success')
+        const pts = store.handleBumperOverdrive(bonusBalls)
+        notify(
+          `黄金钉充能满格！弹珠喷泉 +${bonusBalls} 珠${pts > 0 ? ` · +${pts} 积分` : ''}`,
+          'success'
+        )
       },
       onOverload: (mult) => {
         notify(`电路过载！${mult}× 高倍额外点亮 1 盏红灯`, 'success')
       },
-      onGateHit: (mode) => {
-        notify(
-          mode === 'card'
-            ? `穿过滑动奖励门！本局额外 +${CONFIG.bonusGate.cardBonus} 张赠卡`
-            : `穿过滑动奖励门！本局倍数即时 +${CONFIG.bonusGate.multBonus}×`,
-          'success'
-        )
+      onGateHit: () => {
+        notify(`穿过滑动奖励门！本局倍数即时 +${CONFIG.bonusGate.multBonus}×`, 'success')
       },
       onRoundComplete: (lastSettle, roundCtx) => {
         if (
           lastSettle &&
           lastSettle.isWin &&
           !roundCtx.isDoubleRound &&
-          roundCtx.mode === 'ball' &&
           lastSettle.winBalls >= CONFIG.doubleChallenge.minWinBalls
         ) {
           setDoubleOffer(lastSettle.winBalls)
@@ -104,8 +100,7 @@ export default function App() {
             setMysteryOffer(offer)
           }
         }
-      },
-      getMode: () => store.player.mode
+      }
     })
     engineRef.current = engine
 
@@ -206,19 +201,6 @@ export default function App() {
     soundManager.playFever()
     notify(`翻倍决胜局！亮 6 灯一球冲 +${stake * 2} 珠`, 'success')
   }, [doubleOffer, store, notify])
-
-  const handleToggleMode = useCallback(
-    (target: GameMode) => {
-      if (store.player.mode === target) return
-      if (!store.toggleMode()) {
-        notify('本局开局后无法切换模式', 'warn')
-      } else {
-        soundManager.vibrate('light')
-        notify(target === 'card' ? '已切换至卡片模式（命中率 ×3）' : '已切换至弹珠模式（高额退珠）')
-      }
-    },
-    [store, notify]
-  )
 
   const handleToggleSound = useCallback(() => {
     const next = !soundManager.isSoundEnabled()
@@ -349,9 +331,6 @@ export default function App() {
                 <span className="live-chip" style={{ borderColor: `${machine.accentHex}99` }}>
                   {machine.code}
                 </span>
-                <span className={`live-chip ${player.mode === 'card' ? 'card' : ''}`}>
-                  {player.mode === 'card' ? 'CARD ×3' : 'BALL'}
-                </span>
                 {ctx?.isFreeRound && (
                   <span className="live-chip card">
                     <SparkleIcon size={11} /> FREE
@@ -383,7 +362,6 @@ export default function App() {
             betTotal={ctx?.betTotal ?? 0}
             litCount={ctx?.litLanes.length ?? 0}
             windowEndTs={ctx?.windowEndTs ?? 0}
-            mode={player.mode}
             canStart={sm?.canStart ?? false}
             feverActive={ctx?.feverActive ?? false}
             comboCount={ctx?.comboCount ?? 0}
@@ -395,7 +373,6 @@ export default function App() {
             onInsert={insertBalls}
             onQuickPlay={handleQuickPlay}
             onConfirmBet={() => sm?.dispatch({ t: 'CONFIRM_BET' })}
-            onToggleMode={handleToggleMode}
             onUseGadget={handleUseGadget}
             onOpenGadgetShop={openGadgetShop}
             onChargeStart={() => engineRef.current?.handleChargeStart()}

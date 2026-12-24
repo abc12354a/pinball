@@ -11,9 +11,6 @@ export type Phase =
   | 'SETTLE'
   | 'BONUS_CHECK'
 
-/** 产出模式：弹珠（退珠）⇄ 卡片（直接抽卡） */
-export type GameMode = 'ball' | 'card'
-
 export interface SettleResult {
   isWin: boolean
   winBalls: number
@@ -41,7 +38,6 @@ export interface RoundContext {
   targetLane: number
   companionTargetLane: number
   isWin: boolean
-  mode: GameMode
   charging: boolean
   chargeStartTs: number
   rollEndTs: number

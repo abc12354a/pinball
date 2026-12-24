@@ -82,7 +82,7 @@ export default function SettingsModal({
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
             <div className="row-title">2. 顶部滑动奖励门（Bonus Gate）& 充能喷泉</div>
             <div className="row-sub">
-              钉阵上方有一道持续巡航的发光黄铜奖励门，看准时机发射让母球穿过即可在弹珠模式即时追加 +2× 倍数（卡片模式白送 +1 赠卡）！撞击红白金弹跳钉 5 次引爆【充能喷泉 +{machine.overdriveRewardBalls} 珠】。
+              钉阵上方有一道持续巡航的发光黄铜奖励门，看准时机发射让母球穿过即可即时追加 +2× 倍数！撞击红白金弹跳钉 5 次引爆【充能喷泉 +{machine.overdriveRewardBalls} 珠】。
             </div>
           </div>
 
@@ -94,9 +94,9 @@ export default function SettingsModal({
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">4. 积分获取规则与积分黑市</div>
+            <div className="row-title">4. 积分与稀有图鉴卡规则</div>
             <div className="row-sub">
-              弹珠模式命中按退珠数直接送基础积分（每 15 珠 +1 分，至少 +1 分），且退珠每满 30 颗必抽 1 张实卡叠加卡面分；卡片模式抽卡数随投注档位梯度提升（1–4 张），高倍大幅提升稀有卡概率；付费局未中也有参与保底积分（每 10 珠 +1 分）。积分可在【卡册 → 积分黑市】兑换 5 款黑科技道具与解锁新机台！
+              积分严格只根据获得的弹珠数换算（每赢 10 颗弹珠 +1 积分，中奖至少 +1 分；充能喷泉退珠同步换算，未中奖不给分）。单局赢满 40 珠起触发图鉴出卡（卡片不额外加分，R 5.5% / SR 2.0% / SSR 0.5% 保持极稀有收藏价值）。积分可在【黑市】兑换 5 款黑科技道具、皮肤与解锁新机台！
             </div>
           </div>
         </div>

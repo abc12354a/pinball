@@ -304,7 +304,6 @@ export class Renderer {
     const x = this.gateX
     const outerL = L.lanes.left + L.lanes.width + 6
     const outerR = L.lanes.left + L.lanes.width * (L.lanes.count - 1) - 6
-    const isCardMode = this.sm.ctx.mode === 'card'
     const flash = this.gateFlash
 
     ctx.save()
@@ -319,9 +318,7 @@ export class Renderer {
     ctx.setLineDash([])
 
     // 门内发光能量带
-    const beamColor = isCardMode
-      ? `rgba(69, 212, 163, ${0.42 + flash * 0.5})`
-      : `rgba(255, 202, 71, ${0.45 + flash * 0.5})`
+    const beamColor = `rgba(255, 202, 71, ${0.45 + flash * 0.5})`
     const bg = ctx.createLinearGradient(x - half, y, x + half, y)
     bg.addColorStop(0, 'rgba(255, 255, 255, 0.15)')
     bg.addColorStop(0.5, beamColor)
@@ -330,7 +327,7 @@ export class Renderer {
     ctx.fillRect(x - half, y - 3.5, CONFIG.bonusGate.width, 7)
 
     // 门框左右黄铜卡扣立柱
-    ctx.fillStyle = flash > 0.1 ? '#ffffff' : isCardMode ? '#45d4a3' : '#ffca47'
+    ctx.fillStyle = flash > 0.1 ? '#ffffff' : '#ffca47'
     ctx.beginPath()
     ctx.roundRect(x - half - 3, y - 6, 5, 12, 2.5)
     ctx.roundRect(x + half - 2, y - 6, 5, 12, 2.5)
@@ -340,12 +337,8 @@ export class Renderer {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.font = '800 8px "JetBrains Mono", "Noto Sans SC", monospace'
-    ctx.fillStyle = flash > 0.1 ? '#ffffff' : isCardMode ? '#a7f3d0' : '#fff4cc'
-    ctx.fillText(
-      isCardMode ? `+${CONFIG.bonusGate.cardBonus}卡` : `+${CONFIG.bonusGate.multBonus}×`,
-      x,
-      y - 10
-    )
+    ctx.fillStyle = flash > 0.1 ? '#ffffff' : '#fff4cc'
+    ctx.fillText(`+${CONFIG.bonusGate.multBonus}×`, x, y - 10)
     ctx.restore()
   }
 

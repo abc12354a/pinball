@@ -1,9 +1,9 @@
 import { CONFIG, getMachineDef, type CardDef, type GadgetId, type MachineId } from '../config/config'
-import type { GameMode, RoundContext, SettleResult } from '../game/core/types'
+import type { RoundContext, SettleResult } from '../game/core/types'
 
 /**
  * 玩家钱包（纯数据，持久化由 persist.ts 承担）：
- * 弹珠余额、产出模式、卡包、积分、黑科技道具背包、已解锁机台、任务成就与统计。
+ * 弹珠余额、卡包、积分、黑科技道具背包、已解锁机台、任务成就与统计。
  */
 
 export interface PlayerStats {
@@ -22,7 +22,6 @@ export interface MissionProgress {
 export interface PlayerState {
   version: 1
   balls: number
-  mode: GameMode
   cards: Record<string, number>
   points: number
   gadgets: Partial<Record<GadgetId, number>>
@@ -59,7 +58,6 @@ export function createPlayer(): PlayerState {
   return {
     version: 1,
     balls: CONFIG.wallet.initialBalls,
-    mode: 'ball',
     cards: {},
     points: CONFIG.wallet.initialPoints,
     gadgets: { ...CONFIG.wallet.initialGadgets },
@@ -92,7 +90,7 @@ export function cardDefOf(id: string): CardDef | undefined {
   return CONFIG.cardPool.find((c) => c.id === id)
 }
 
-/** 结算入账：退珠 / 止损返还 / 翻倍净奖 / 出卡 / 任务成就 */
+/** 结算入账：退珠 / 止损返还 / 翻倍净奖 / 仅由退珠换算的积分 / 图鉴出卡 / 任务成就 */
 export function applySettle(p: PlayerState, r: SettleResult, ctx: RoundContext): void {
   if (r.isDoubleRound) {
     if (r.isWin) {
@@ -121,8 +119,6 @@ export function applySettle(p: PlayerState, r: SettleResult, ctx: RoundContext):
 
   for (const id of r.cardIds) {
     p.cards[id] = (p.cards[id] ?? 0) + 1
-    const def = cardDefOf(id)
-    if (def) p.points += def.points
   }
 
   checkDailyReset(p)

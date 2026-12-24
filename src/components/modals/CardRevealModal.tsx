@@ -120,7 +120,15 @@ export default function CardRevealModal({ cardIds, onClose }: CardRevealModalPro
                   <div style={{ textAlign: 'center' }}>
                     <div className="album-name">{card.name}</div>
                     <div className="album-desc" style={{ marginTop: '2px' }}>
-                      {card.points > 0 ? `+${card.points} 积分` : `可兑 +${card.redeemBalls} 珠`}
+                      {card.redeemBalls > 0
+                        ? `可兑 +${card.redeemBalls} 珠`
+                        : card.rarity === 'SSR'
+                          ? '传说藏品 · 0.5% 极稀'
+                          : card.rarity === 'SR'
+                            ? '史诗藏品 · 2% 稀有'
+                            : card.rarity === 'R'
+                              ? '幸运藏品 · 5.5% 稀有'
+                              : '常规纪念收藏'}
                     </div>
                   </div>
                 </div>

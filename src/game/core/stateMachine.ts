@@ -1,7 +1,7 @@
 import { CONFIG, getMachineDef, type GadgetId, type MachineDef, type MachineId } from '../../config/config'
 import {
+  calcWinPoints,
   computeSettle,
-  drawCard,
   drawCardForMult,
   drawMysteryStakes,
   litLanesOf,
@@ -11,7 +11,7 @@ import {
   rollMult
 } from './lottery'
 import type { RNG } from './rng'
-import type { GameEvent, GameMode, Phase, RoundContext, SettleResult } from './types'
+import type { GameEvent, Phase, RoundContext, SettleResult } from './types'
 
 /**
  * 一局状态机：
@@ -19,15 +19,15 @@ import type { GameEvent, GameMode, Phase, RoundContext, SettleResult } from './t
  *
  * 完整支持：
  * - 多机台差异化赔率与特性（NO.04 均衡 / NO.07 狂暴高倍 4×-20× / NO.09 集卡专机双翡翠槽）
- * - 盘面顶部滑动奖励门（GATE_HIT：弹珠模式即时 +2× 倍数 / 卡片模式 +1 赠卡）
+ * - 盘面顶部滑动奖励门（GATE_HIT：即时 +2× 倍数）
  * - 老板暗箱免费盲盒局 / 5 款积分黑科技道具 / 翻倍博弈闪电局 / 黄金钉充能
+ * - 积分严格仅按获得弹珠数换算
  */
 
 export type MachineListener = (phase: Phase, ctx: RoundContext) => void
 
 export interface MachineDeps {
   rng: RNG
-  getMode?: () => GameMode
   initialMachine?: MachineId
   now?: () => number
   cfg?: typeof CONFIG
@@ -35,7 +35,7 @@ export interface MachineDeps {
 
 const PHYSICS_SAFETY_MS = 8000
 
-function freshCtx(mode: GameMode, machineId: MachineId): RoundContext {
+function freshCtx(machineId: MachineId): RoundContext {
   return {
     machineId,
     betTotal: 0,
@@ -44,7 +44,6 @@ function freshCtx(mode: GameMode, machineId: MachineId): RoundContext {
     targetLane: -1,
     companionTargetLane: -1,
     isWin: false,
-    mode,
     charging: false,
     chargeStartTs: 0,
     rollEndTs: 0,
@@ -72,7 +71,6 @@ export class StateMachine {
   ctx: RoundContext
   private cfg: typeof CONFIG
   private rng: RNG
-  private getMode: () => GameMode
   private now: () => number
   private listeners: MachineListener[] = []
   version = 0
@@ -80,9 +78,8 @@ export class StateMachine {
   constructor(deps: MachineDeps) {
     this.cfg = deps.cfg ?? CONFIG
     this.rng = deps.rng
-    this.getMode = deps.getMode ?? (() => 'ball')
     this.now = deps.now ?? Date.now
-    this.ctx = freshCtx(this.getMode(), deps.initialMachine ?? 'classic')
+    this.ctx = freshCtx(deps.initialMachine ?? 'classic')
   }
 
   get machineDef(): MachineDef {
@@ -210,7 +207,6 @@ export class StateMachine {
     this.ctx.betTotal = clamped
     this.ctx.isFreeRound = true
     this.ctx.lossStreak = 0
-    this.ctx.mode = this.getMode()
     this.ctx.roundSeq++
     this.enterRollMult(this.cfg.mult.rollAnimMs)
   }
@@ -222,7 +218,6 @@ export class StateMachine {
     this.ctx.doubleStake = stake
     this.ctx.betTotal = stake
     this.ctx.mult = 2
-    this.ctx.mode = 'ball'
     this.ctx.litLanes = [...this.cfg.doubleChallenge.litLanes]
     this.ctx.roundSeq++
     this.enterFire()
@@ -263,19 +258,16 @@ export class StateMachine {
     }
   }
 
-  /** 球穿过顶部滑动奖励门：弹珠模式即时 +2× 倍数，卡片模式记入 +1 赠卡 */
+  /** 球穿过顶部滑动奖励门：即时 +2× 倍数 */
   private onGateHit(): void {
     if (this.phase !== 'PHYSICS' || this.ctx.isDoubleRound) return
     this.ctx.gateHits++
-    if (this.ctx.mode === 'ball') {
-      this.ctx.mult += this.cfg.bonusGate.multBonus
-    }
+    this.ctx.mult += this.cfg.bonusGate.multBonus
     this.notify()
   }
 
   private onConfirmBet(): void {
     if (this.phase === 'READY') {
-      this.ctx.mode = this.getMode()
       this.ctx.roundSeq++
       this.enterRollMult(this.cfg.mult.rollAnimMs)
     } else if (this.phase === 'BET_WINDOW') {
@@ -309,7 +301,6 @@ export class StateMachine {
         {
           mult: 2,
           power: p,
-          mode: 'ball',
           litLanesOverride: this.ctx.litLanes,
           fixedWinChance: this.cfg.doubleChallenge.winChance,
           machine: m
@@ -323,7 +314,6 @@ export class StateMachine {
       const opts = {
         mult: this.ctx.mult,
         power: p,
-        mode: this.ctx.mode,
         litLanesOverride: this.ctx.litLanes,
         hitRateBoost: hasLucky ? this.cfg.gadgetParams.luckyBiasBoost : 1,
         machine: m
@@ -357,12 +347,10 @@ export class StateMachine {
 
     const m = this.machineDef
 
-    // 1. 翻倍博弈闪电局
+    // 1. 翻倍博弈闪电局（按净增弹珠数 doubleStake 换算积分，避免重复计分）
     if (this.ctx.isDoubleRound) {
       const win = this.ctx.litLanes.indexOf(lane) >= 0
-      const winPoints = win
-        ? Math.max(2, Math.floor(this.ctx.doubleStake / this.cfg.card.ballWinPointsDivisor))
-        : 0
+      const winPoints = win ? calcWinPoints(this.ctx.doubleStake, this.cfg) : 0
       const settle: SettleResult = {
         isWin: win,
         winBalls: win ? this.ctx.doubleStake * 2 : 0,
@@ -393,7 +381,6 @@ export class StateMachine {
           this.ctx.betTotal,
           this.ctx.mult,
           winningLane,
-          this.ctx.mode,
           this.cfg,
           this.ctx.litLanes,
           m
@@ -402,16 +389,6 @@ export class StateMachine {
 
     if (this.ctx.gateHits > 0) {
       settle.bonusGateTriggered = true
-      // 卡片模式穿过滑动奖励门：无论是否中灯都额外获赠图鉴卡
-      if (this.ctx.mode === 'card') {
-        const bonusCards = this.ctx.gateHits * this.cfg.bonusGate.cardBonus
-        for (let i = 0; i < bonusCards; i++) {
-          const card = drawCardForMult(this.rng, this.ctx.mult, this.cfg.cardPool, m.cardRarityBoost)
-          settle.cards++
-          settle.cardIds.push(card.id)
-          settle.totalPoints = (settle.totalPoints ?? 0) + card.points
-        }
-      }
     }
 
     this.ctx.isWin = settle.isWin
@@ -429,27 +406,21 @@ export class StateMachine {
       }
       if (doubleHit) {
         settle.doubleHit = true
-        if (this.ctx.mode === 'card') {
-          const extra = drawCard(this.rng, this.cfg.cardPool)
-          settle.cards++
-          settle.cardIds.push(extra.id)
-          settle.totalPoints = (settle.totalPoints ?? 0) + extra.points
-        } else if (settle.winBalls > 0) {
+        if (settle.winBalls > 0) {
           settle.winBalls = Math.round(settle.winBalls * this.cfg.gadgetParams.twinDoubleHitMult)
         }
       }
+      // 积分严格按最终获得的弹珠数换算（含连胜与双中暴击加成的退珠）
+      const finalPts = calcWinPoints(settle.winBalls, this.cfg)
+      settle.winPoints = finalPts
+      settle.totalPoints = finalPts
     } else {
       this.ctx.comboCount = 0
       this.ctx.feverActive = false
       if (!this.ctx.isFreeRound) {
         this.ctx.lossStreak++
-        if (this.ctx.betTotal > 0) {
-          const loyalty = Math.max(1, Math.floor(this.ctx.betTotal / this.cfg.card.missLoyaltyDivisor))
-          settle.winPoints = (settle.winPoints ?? 0) + loyalty
-          settle.totalPoints = (settle.totalPoints ?? 0) + loyalty
-        }
       }
-      // NO.09 集卡专机特权：落入翡翠抽卡槽（1/12 号轨）即便未中红灯也保底送 1 卡 + 3 积分！
+      // NO.09 集卡专机特权：落入翡翠抽卡槽（1/12 号轨）未中红灯也可抽 1 张图鉴卡（不额外加积分）
       const hitCollectorSlot =
         m.cardSlotLanes.indexOf(lane) >= 0 ||
         (compTarget >= 0 && m.cardSlotLanes.indexOf(compTarget) >= 0)
@@ -458,9 +429,6 @@ export class StateMachine {
         settle.collectorSlotHit = true
         settle.cards++
         settle.cardIds.push(slotCard.id)
-        const bonusPts = this.cfg.card.collectorSlotBonusPoints
-        settle.winPoints = (settle.winPoints ?? 0) + bonusPts
-        settle.totalPoints = (settle.totalPoints ?? 0) + bonusPts + slotCard.points
       }
       if (this.ctx.activeGadgets.includes('shield') && !this.ctx.isFreeRound) {
         settle.refundedBalls = Math.max(

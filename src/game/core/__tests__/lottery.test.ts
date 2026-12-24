@@ -1,14 +1,16 @@
 import { mulberry32 } from '../rng'
 import {
+  calcWinPoints,
   computeSettle,
   drawCard,
+  drawCardForMult,
   isWin,
   litLanesOf,
   pickLane,
   rollMult,
   weightedPick
 } from '../lottery'
-import { CONFIG } from '../../../config/config'
+import { CONFIG, getMachineDef } from '../../../config/config'
 
 const rng = mulberry32(42)
 
@@ -52,88 +54,74 @@ describe('rollMult / litLanesOf / isWin（W1/W3）', () => {
   })
 })
 
-describe('computeSettle（结算、出卡与积分规则）', () => {
-  it('投5中8× → 退40珠、1张真实池内卡 + 基础积分', () => {
-    const r = computeSettle(rng, 5, 8, 1, 'ball')
+describe('computeSettle（纯弹珠换积分 & 阈值出卡规则）', () => {
+  it('投5中8× → 退40珠、1张图鉴卡，积分严格等于 calcWinPoints(40)', () => {
+    const r = computeSettle(rng, 5, 8, 1)
     expect(r.isWin).toBe(true)
     expect(r.winBalls).toBe(40)
     expect(r.cards).toBe(1)
     expect(r.cardIds.length).toBe(1)
     expect(CONFIG.cardPool.some((c) => c.id === r.cardIds[0])).toBe(true)
-    expect(r.winPoints).toBe(Math.floor(40 / CONFIG.card.ballWinPointsDivisor))
-    expect(r.totalPoints).toBeGreaterThanOrEqual(r.winPoints!)
+    expect(r.winPoints).toBe(calcWinPoints(40))
+    expect(r.totalPoints).toBe(calcWinPoints(40))
   })
 
-  it('投15中10× → 退150珠、5张实卡拉满', () => {
-    const r = computeSettle(rng, 15, 10, 8, 'ball')
-    expect(r.winBalls).toBe(150)
-    expect(r.cards).toBe(5)
-    expect(r.cardIds.length).toBe(5)
-    expect(r.winPoints).toBe(10)
+  it('投20中10× → 退200珠、4张图鉴卡封顶、积分严格为 20', () => {
+    const r = computeSettle(rng, 20, 10, 8)
+    expect(r.winBalls).toBe(200)
+    expect(r.cards).toBe(CONFIG.card.maxCardsPerRound)
+    expect(r.cardIds.length).toBe(CONFIG.card.maxCardsPerRound)
+    expect(r.winPoints).toBe(20)
+    expect(r.totalPoints).toBe(20)
   })
 
-  it('投5中4× → 退20珠、0张卡、仍有保底命中积分', () => {
-    const r = computeSettle(rng, 5, 4, 6, 'ball')
+  it('投5中4× → 退20珠、未满出卡门槛 0 张卡、积分严格为 2', () => {
+    const r = computeSettle(rng, 5, 4, 6)
     expect(r.winBalls).toBe(20)
     expect(r.cards).toBe(0)
     expect(r.cardIds).toEqual([])
-    expect(r.winPoints).toBeGreaterThanOrEqual(1)
+    expect(r.winPoints).toBe(2)
+    expect(r.totalPoints).toBe(2)
   })
 
-  it('投50中2× → 退100珠、3张实卡', () => {
-    const r = computeSettle(rng, 50, 2, 4, 'ball')
+  it('投50中2× → 退100珠、2张实卡、积分严格为 10', () => {
+    const r = computeSettle(rng, 50, 2, 4)
     expect(r.winBalls).toBe(100)
-    expect(r.cards).toBe(3)
-    expect(r.cardIds.length).toBe(3)
+    expect(r.cards).toBe(2)
+    expect(r.cardIds.length).toBe(2)
+    expect(r.totalPoints).toBe(10)
   })
 
-  it('未中奖 → 零退珠零出卡', () => {
-    const r = computeSettle(rng, 15, 10, 0, 'ball')
+  it('未中奖 → 零退珠、零积分、零出卡', () => {
+    const r = computeSettle(rng, 15, 10, 0)
     expect(r.isWin).toBe(false)
     expect(r.winBalls).toBe(0)
+    expect(r.winPoints).toBe(0)
+    expect(r.totalPoints).toBe(0)
     expect(r.cards).toBe(0)
     expect(r.cardIds).toEqual([])
   })
-
-  it('卡片模式：命中不退珠，抽卡数与基础积分随投注梯度成长', () => {
-    let lowCards = 0
-    let highCards = 0
-    let lowPts = 0
-    let highPts = 0
-    for (let i = 0; i < 200; i++) {
-      const low = computeSettle(rng, 5, 6, 9, 'card')
-      const high = computeSettle(rng, 50, 6, 9, 'card')
-      expect(low.winBalls).toBe(0)
-      expect(high.winBalls).toBe(0)
-      expect(low.cards).toBeGreaterThanOrEqual(1)
-      expect(low.cards).toBeLessThanOrEqual(2)
-      expect(high.cards).toBeGreaterThanOrEqual(3)
-      expect(high.cards).toBeLessThanOrEqual(CONFIG.card.cardModeMaxDraw)
-      lowCards += low.cards
-      highCards += high.cards
-      lowPts += low.totalPoints ?? 0
-      highPts += high.totalPoints ?? 0
-      for (const id of [...low.cardIds, ...high.cardIds]) {
-        expect(CONFIG.cardPool.some((c) => c.id === id)).toBe(true)
-      }
-    }
-    expect(highCards).toBeGreaterThan(lowCards * 1.8)
-    expect(highPts).toBeGreaterThan(lowPts * 2)
-  })
 })
 
-describe('pickLane（W2 + 蓄力偏移 + 卡片模式增益）', () => {
-  it('卡片模式提升亮灯轨道命中率（约 ×boost）', () => {
+describe('pickLane（W2 + 蓄力偏移 + 道具命中增益）', () => {
+  it('幸运偏磁贴 hitRateBoost 提升亮灯轨道命中率', () => {
     const n = 200000
     let base = 0
     let boosted = 0
     for (let i = 0; i < n; i++) {
-      if (isWin(pickLane(rng, { mult: 8, power: 0.5, mode: 'ball' }), 8)) base++
-      if (isWin(pickLane(rng, { mult: 8, power: 0.5, mode: 'card' }), 8)) boosted++
+      if (isWin(pickLane(rng, { mult: 8, power: 0.5 }), 8)) base++
+      if (
+        isWin(
+          pickLane(rng, { mult: 8, power: 0.5, hitRateBoost: CONFIG.gadgetParams.luckyBiasBoost }),
+          8
+        )
+      ) {
+        boosted++
+      }
     }
     const ratio = boosted / base
-    expect(ratio).toBeGreaterThan(CONFIG.card.cardModeRateBoost - 0.25)
-    expect(ratio).toBeLessThan(CONFIG.card.cardModeRateBoost + 0.25)
+    expect(ratio).toBeGreaterThan(CONFIG.gadgetParams.luckyBiasBoost - 0.15)
+    expect(ratio).toBeLessThan(CONFIG.gadgetParams.luckyBiasBoost + 0.15)
   })
 
   it('满力偏中心、弱力偏边缘（对称小幅）', () => {
@@ -143,22 +131,45 @@ describe('pickLane（W2 + 蓄力偏移 + 卡片模式增益）', () => {
     let full = 0
     let weak = 0
     for (let i = 0; i < n; i++) {
-      const a = pickLane(rng, { mult: 2, power: 1, mode: 'ball' })
-      const b = pickLane(rng, { mult: 2, power: 0, mode: 'ball' })
+      const a = pickLane(rng, { mult: 2, power: 1 })
+      const b = pickLane(rng, { mult: 2, power: 0 })
       if (a >= centerStart && a <= centerEnd) full++
       if (b >= centerStart && b <= centerEnd) weak++
     }
-    expect(full).toBeGreaterThan(weak) // 满力落中心段更多
+    expect(full).toBeGreaterThan(weak)
     const delta = (full - weak) / n
-    expect(delta).toBeLessThan(0.15) // 偏移幅度受 powerBiasMax 约束
+    expect(delta).toBeLessThan(0.15)
   })
 })
 
-describe('drawCard（卡池）', () => {
-  it('按权重抽卡且只出池内卡', () => {
-    for (let i = 0; i < 1000; i++) {
-      const c = drawCard(rng)
-      expect(CONFIG.cardPool).toContain(c)
+describe('drawCard（卡池稀有度严格控制）', () => {
+  it('基础卡池中所有卡片 points 为 0，且 R/SR/SSR 保持极低掉率', () => {
+    for (const c of CONFIG.cardPool) {
+      expect(c.points).toBe(0)
     }
+    const n = 100000
+    const counts = { N: 0, R: 0, SR: 0, SSR: 0 }
+    for (let i = 0; i < n; i++) {
+      const c = drawCard(rng)
+      counts[c.rarity]++
+    }
+    expect(counts.N / n).toBeGreaterThan(0.9)
+    expect(counts.R / n).toBeLessThan(0.07)
+    expect(counts.SR / n).toBeLessThan(0.03)
+    expect(counts.SSR / n).toBeLessThan(0.008) // ~0.5%
+  })
+
+  it('即使在 NO.09 集卡专机 10× 下，SSR 依然保持极难获取（< 1.2%）', () => {
+    const collector = getMachineDef('collector')
+    const n = 100000
+    let ssr = 0
+    let sr = 0
+    for (let i = 0; i < n; i++) {
+      const c = drawCardForMult(rng, 10, CONFIG.cardPool, collector.cardRarityBoost)
+      if (c.rarity === 'SSR') ssr++
+      if (c.rarity === 'SR') sr++
+    }
+    expect(ssr / n).toBeLessThan(0.012)
+    expect(sr / n).toBeLessThan(0.04)
   })
 })

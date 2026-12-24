@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { CONFIG, type GadgetId } from '../config/config'
-import type { GameMode, Phase, SettleResult } from '../game/core/types'
+import type { Phase, SettleResult } from '../game/core/types'
 import { soundManager } from '../audio/soundManager'
-import { BoltIcon, CardsIcon, FlameIcon, SparkleIcon, SteelBallIcon } from './Icons'
+import { BoltIcon, FlameIcon, SparkleIcon } from './Icons'
 
 const PHASE_COPY: Record<Phase, string> = {
   IDLE: '待机中 · 可自选筹码或一键开局',
@@ -21,7 +21,6 @@ export interface ControlDeckProps {
   betTotal: number
   litCount: number
   windowEndTs: number
-  mode: GameMode
   canStart: boolean
   feverActive: boolean
   comboCount: number
@@ -33,7 +32,6 @@ export interface ControlDeckProps {
   onInsert: (n: number) => void
   onQuickPlay: () => void
   onConfirmBet: () => void
-  onToggleMode: (target: GameMode) => void
   onUseGadget: (id: GadgetId) => void
   onOpenGadgetShop: () => void
   onChargeStart: () => void
@@ -47,7 +45,6 @@ export default function ControlDeck({
   betTotal,
   litCount,
   windowEndTs,
-  mode,
   canStart,
   feverActive,
   comboCount,
@@ -59,7 +56,6 @@ export default function ControlDeck({
   onInsert,
   onQuickPlay,
   onConfirmBet,
-  onToggleMode,
   onUseGadget,
   onOpenGadgetShop,
   onChargeStart,
@@ -88,7 +84,6 @@ export default function ControlDeck({
     !isFreeRound &&
     !isDoubleRound &&
     (phase === 'IDLE' || phase === 'READY' || phase === 'BET_WINDOW')
-  const canSwitchMode = !isFreeRound && !isDoubleRound && (phase === 'IDLE' || phase === 'READY')
   const isFirePhase = phase === 'FIRE' || phase === 'BET_WINDOW'
   const isIdleQuick = phase === 'IDLE' && betTotal === 0
   const remainingMax = Math.max(0, CONFIG.bet.max - betTotal)
@@ -229,11 +224,9 @@ export default function ControlDeck({
             <span style={{ color: 'var(--marigold-bright)' }}>
               {isDoubleRound
                 ? `命中任一亮灯直接翻倍至 +${betTotal * 2} 珠`
-                : mode === 'card'
-                  ? '本局命中将抽取 1–3 张稀有图鉴卡'
-                  : `本局命中预计退珠 +${betTotal * mult} 颗${
-                      activeGadgets.includes('twin_ball') ? '（双中 1.5×）' : ''
-                    }`}
+                : `本局命中预计退珠 +${betTotal * mult} 颗${
+                    activeGadgets.includes('twin_ball') ? '（双中 1.5×）' : ''
+                  }`}
             </span>
           ) : lastSettle ? (
             lastSettle.isDoubleRound ? (
@@ -250,64 +243,22 @@ export default function ControlDeck({
                 {lastSettle.doubleHit ? '双星暴击！' : '命中亮灯！'}
                 {lastSettle.winBalls > 0 ? ` +${lastSettle.winBalls} 珠` : ''}
                 {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
-                {lastSettle.cards > 0 ? ` · ${lastSettle.cards} 卡` : ''}
+                {lastSettle.cards > 0 ? ` · ${lastSettle.cards} 图鉴卡` : ''}
               </span>
             ) : lastSettle.collectorSlotHit ? (
-              <span style={{ color: '#45d4a3' }}>
-                翡翠抽卡槽触发！保底获 1 卡
-                {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
-              </span>
+              <span style={{ color: '#45d4a3' }}>翡翠抽卡槽触发！额外收获 1 张图鉴卡</span>
             ) : lastSettle.refundedBalls && lastSettle.refundedBalls > 0 ? (
-              <span style={{ color: '#45d4a3' }}>
-                止损返还 +{lastSettle.refundedBalls} 珠
-                {lastSettle.totalPoints ? ` · 参与 +${lastSettle.totalPoints} 积分` : ''}
-              </span>
+              <span style={{ color: '#45d4a3' }}>止损返还 +{lastSettle.refundedBalls} 珠</span>
             ) : (
-              <span>
-                未落入亮灯轨道
-                {lastSettle.totalPoints ? ` · 参与保底 +${lastSettle.totalPoints} 积分` : '，再试一局'}
-              </span>
+              <span>未落入亮灯轨道，再试一局</span>
             )
           ) : (
-            <span>纯物理真实弹道 · 零底段跳洞</span>
+            <span>纯物理真实弹道 · 赢弹珠换积分（每 {CONFIG.card.ballWinPointsDivisor} 珠 +1 分）</span>
           )}
         </div>
       </div>
 
-      {/* ── 2. 实体模式拨动开关 ── */}
-      <div className="mode-switch-bar" role="radiogroup" aria-label="产出模式切换">
-        <button
-          id="mode-ball"
-          type="button"
-          role="radio"
-          aria-checked={mode === 'ball'}
-          disabled={!canSwitchMode && mode !== 'ball'}
-          className={`mode-btn ${mode === 'ball' ? 'selected' : ''}`}
-          onClick={() => onToggleMode('ball')}
-        >
-          <span className="mode-btn-title">
-            <SteelBallIcon size={14} /> 弹珠模式
-          </span>
-          <span className="mode-btn-sub">命中返还 投注×倍数</span>
-        </button>
-
-        <button
-          id="mode-card"
-          type="button"
-          role="radio"
-          aria-checked={mode === 'card'}
-          disabled={!canSwitchMode && mode !== 'card'}
-          className={`mode-btn ${mode === 'card' ? 'selected card' : ''}`}
-          onClick={() => onToggleMode('card')}
-        >
-          <span className="mode-btn-title">
-            <CardsIcon size={14} /> 卡片模式
-          </span>
-          <span className="mode-btn-sub">命中率 ×3 · 赚积分买道具</span>
-        </button>
-      </div>
-
-      {/* ── 3. 黑科技作弊道具快捷栏 ── */}
+      {/* ── 2. 黑科技作弊道具快捷栏 ── */}
       <div className="gadget-strip" aria-label="黑科技作弊道具栏">
         {CONFIG.gadgets.map((g) => {
           const owned = gadgetsOwned[g.id] ?? 0

@@ -53,9 +53,9 @@ export interface MachineDef {
   overdriveRewardBalls: number
   /** 特殊保底抽卡轨道（集卡专机 NO.09 独有） */
   cardSlotLanes: readonly number[]
-  /** 卡片模式稀有度额外倍率 */
+  /** 稀有卡掉率微幅倍率（仍保持高难度） */
   cardRarityBoost: number
-  /** 卡片模式额外抽卡加成 */
+  /** 中奖出卡时额外抽卡数 */
   cardBonusDraw: number
 }
 
@@ -145,15 +145,15 @@ export const CONFIG = {
       bumperIndices: [24, 28, 40, 42],
       overdriveRewardBalls: 35,
       cardSlotLanes: [],
-      cardRarityBoost: 1.15,
+      cardRarityBoost: 1.1,
       cardBonusDraw: 0
     },
     {
       id: 'collector',
       code: 'NO.09',
       name: '集卡专机',
-      tagline: '双翡翠抽卡槽 · 稀有卡 ×1.35',
-      desc: '刷卡赚积分神器！1 号与 12 号轨道内置翡翠抽卡槽，弹珠模式落入未中灯也保底送 1 卡 +3 分；卡片模式每次多抽 1 张且稀有概率提升！',
+      tagline: '双翡翠抽卡槽 · 稀有掉率 ×1.25',
+      desc: '图鉴收藏党专属！1 号与 12 号轨道内置翡翠抽卡槽，未中红灯落入也能保底抽 1 张图鉴卡；中奖出卡时额外 +1 抽且稀有卡掉率微升 ×1.25。',
       unlockPoints: 35,
       stencil: 'COLLECTOR EDITION · SERIES 09',
       enamelStops: ['#164a3e', '#0d2e27', '#061915'],
@@ -170,7 +170,7 @@ export const CONFIG = {
       bumperIndices: [40, 42],
       overdriveRewardBalls: 25,
       cardSlotLanes: [0, 11],
-      cardRarityBoost: 1.35,
+      cardRarityBoost: 1.25,
       cardBonusDraw: 1
     }
   ] as readonly MachineDef[],
@@ -181,32 +181,27 @@ export const CONFIG = {
     width: 56,
     /** 巡航角速度（rad/s） */
     speedRad: 1.45,
-    /** 弹珠模式穿过奖励门追加倍数 */
-    multBonus: 2,
-    /** 卡片模式穿过奖励门追加赠卡数 */
-    cardBonus: 1
+    /** 穿过奖励门即时追加倍数 */
+    multBonus: 2
   },
 
-  /** 出卡与积分算法参数 */
+  /** 积分与图鉴出卡参数（积分严格只由获得弹珠数换算；稀有卡保持极低掉率） */
   card: {
-    perCard: 30,
-    maxCardsPerRound: 5,
-    cardModeRateBoost: 3,
-    cardModeMaxDraw: 4,
-    ballWinPointsDivisor: 15,
-    cardWinPointsDivisor: 20,
-    missLoyaltyDivisor: 10,
-    /** NO.09 集卡专机落入翡翠抽卡槽的保底积分 */
-    collectorSlotBonusPoints: 3
+    /** 每次退珠每满 40 颗触发 1 张图鉴卡 */
+    perCard: 40,
+    /** 单局最多出卡张数 */
+    maxCardsPerRound: 4,
+    /** 每获得 10 颗弹珠换算 1 积分（中奖至少 +1 分） */
+    ballWinPointsDivisor: 10
   },
 
-  /** 卡池（单张期望 ≈ 5.05 积分） */
+  /** 图鉴卡池（总权重 1000：N 92% / R 5.5% / SR 2.0% / SSR 0.5%，不额外加积分） */
   cardPool: [
-    { id: 'base', name: '铜章积分卡', type: 'base', points: 2, redeemBalls: 0, rarity: 'N', weight: 64 },
-    { id: 'sustain', name: '续航补给卡', type: 'sustain', points: 1, redeemBalls: 20, rarity: 'N', weight: 12 },
-    { id: 'lucky', name: '四叶幸运卡', type: 'lucky', points: 5, redeemBalls: 0, rarity: 'R', weight: 13 },
-    { id: 'epic', name: '鎏金稀有卡', type: 'epic', points: 15, redeemBalls: 0, rarity: 'SR', weight: 8 },
-    { id: 'legend', name: '御守锦鲤卡', type: 'legend', points: 60, redeemBalls: 0, rarity: 'SSR', weight: 3 }
+    { id: 'base', name: '铜章纪念卡', type: 'base', points: 0, redeemBalls: 0, rarity: 'N', weight: 780 },
+    { id: 'sustain', name: '续航补给卡', type: 'sustain', points: 0, redeemBalls: 20, rarity: 'N', weight: 140 },
+    { id: 'lucky', name: '四叶幸运卡', type: 'lucky', points: 0, redeemBalls: 0, rarity: 'R', weight: 55 },
+    { id: 'epic', name: '鎏金稀有卡', type: 'epic', points: 0, redeemBalls: 0, rarity: 'SR', weight: 20 },
+    { id: 'legend', name: '御守锦鲤卡', type: 'legend', points: 0, redeemBalls: 0, rarity: 'SSR', weight: 5 }
   ] as CardDef[],
 
   /** 突发奇遇：连黑免费盲盒局 + 高倍过载加灯 */

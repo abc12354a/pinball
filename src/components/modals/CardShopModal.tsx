@@ -40,7 +40,7 @@ export default function CardShopModal({
       soundManager.playCoin()
       onNotify(`已购入「${def.name}」×1`, 'success')
     } else {
-      onNotify(`积分不足（需要 ${def.costPoints} 积分，可切换卡片模式赚取）`, 'warn')
+      onNotify(`积分不足（需要 ${def.costPoints} 积分，赢得弹珠即可赚取）`, 'warn')
     }
   }
 
@@ -61,7 +61,7 @@ export default function CardShopModal({
       onEquipSkin(skin.color, skin.glow)
       onNotify(`已解锁并装配「${skin.name}」`, 'success')
     } else {
-      onNotify('积分不足，前往卡片模式赚取积分', 'warn')
+      onNotify('积分不足，命中亮灯赢得弹珠可获积分', 'warn')
     }
   }
 
@@ -88,11 +88,11 @@ export default function CardShopModal({
 
   return (
     <ModalShell
-      title="黑科技道具与卡牌工坊"
+      title="黑科技道具与图鉴工坊"
       icon={<CardsIcon size={18} />}
       tabs={[
         { id: 'gadgets', label: '积分黑市' },
-        { id: 'album', label: '卡牌图鉴' },
+        { id: 'album', label: '稀有图鉴' },
         { id: 'shop', label: '外观与补给' }
       ]}
       activeTab={activeTab}
@@ -137,6 +137,10 @@ export default function CardShopModal({
 
       {activeTab === 'album' && (
         <>
+          <div className="hardware-label">
+            <span>单局赢满 {CONFIG.card.perCard} 珠触发出卡 · 稀有卡极难获取</span>
+            <span className="tabular">SSR 基础 0.5%</span>
+          </div>
           <div className="card-album-grid">
             {CONFIG.cardPool.map((c) => {
               const count = p.cards[c.id] ?? 0
@@ -151,7 +155,9 @@ export default function CardShopModal({
                   </div>
                   <div className="album-name">{c.name}</div>
                   <div className="album-desc">
-                    {c.type === 'sustain' ? `可兑换 +${c.redeemBalls} 珠` : `面值 +${c.points} 积分`}
+                    {c.type === 'sustain'
+                      ? `可兑换 +${c.redeemBalls} 珠`
+                      : `基础掉率 ${(c.weight / 10).toFixed(1)}%`}
                   </div>
                   <div className="album-count">持有 {count} 张</div>
                 </div>

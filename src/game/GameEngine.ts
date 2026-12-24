@@ -1,7 +1,7 @@
 import { CONFIG, getMachineDef, type MachineId } from '../config/config'
 import { StateMachine } from './core/stateMachine'
 import { createRng } from './core/rng'
-import type { GameMode, Phase, RoundContext, SettleResult } from './core/types'
+import type { Phase, RoundContext, SettleResult } from './core/types'
 import { PlinkoWorld } from './physics/world'
 import { createBoard, type BoardLayout } from './render/board'
 import { Renderer } from './render/renderer'
@@ -17,9 +17,8 @@ export interface EngineHooks {
   onBumperReward?: (balls: number) => void
   onBumperOverdrive?: (balls: number) => void
   onOverload?: (mult: number) => void
-  onGateHit?: (mode: GameMode) => void
+  onGateHit?: () => void
   onRoundComplete?: (lastSettle: SettleResult | null, ctx: RoundContext) => void
-  getMode?: () => GameMode
   initialMachine?: MachineId
 }
 
@@ -59,7 +58,6 @@ export class GameEngine {
     settle: SettleResult | null
     wasFree: boolean
     wasDouble: boolean
-    mode: GameMode
   } | null = null
 
   constructor(
@@ -85,7 +83,6 @@ export class GameEngine {
     this.world = new PlinkoWorld(this.layout)
     this.sm = new StateMachine({
       rng: this.rng,
-      getMode: hooks.getMode,
       initialMachine
     })
     this.renderer = new Renderer(ctx2d, this.layout, this.world, this.sm)
@@ -290,15 +287,11 @@ export class GameEngine {
 
   private triggerGateReward(): void {
     this.sm.dispatch({ t: 'GATE_HIT' })
-    const mode = this.sm.ctx.mode
-    const label =
-      mode === 'card'
-        ? `奖励门 +${CONFIG.bonusGate.cardBonus} 赠卡!`
-        : `奖励门 +${CONFIG.bonusGate.multBonus}×!`
+    const label = `奖励门 +${CONFIG.bonusGate.multBonus}×!`
     this.renderer.celebrateGate(this.gateX, this.layout.gateY, label)
     soundManager.playBumper()
     soundManager.playCoin()
-    this.hooks.onGateHit?.(mode)
+    this.hooks.onGateHit?.()
   }
 
   private frame(dtMs: number): void {
@@ -369,8 +362,7 @@ export class GameEngine {
       this.pendingComplete = {
         settle: r,
         wasFree: ctx.isFreeRound,
-        wasDouble: ctx.isDoubleRound,
-        mode: ctx.mode
+        wasDouble: ctx.isDoubleRound
       }
       if (r && r.isWin) {
         const winLane =
@@ -411,8 +403,7 @@ export class GameEngine {
         this.hooks.onRoundComplete?.(snap.settle, {
           ...ctx,
           isFreeRound: snap.wasFree,
-          isDoubleRound: snap.wasDouble,
-          mode: snap.mode
+          isDoubleRound: snap.wasDouble
         })
       }
     }

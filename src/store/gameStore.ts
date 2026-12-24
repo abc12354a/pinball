@@ -58,6 +58,15 @@ export class GameStore {
     this.commit()
   }
 
+  /** 充能满格弹珠喷泉：按获得的喷泉弹珠数同步换算积分 */
+  handleBumperOverdrive = (balls: number): number => {
+    const pts = Math.floor(balls / CONFIG.card.ballWinPointsDivisor)
+    this.player.balls += balls
+    if (pts > 0) this.player.points += pts
+    this.commit()
+    return pts
+  }
+
   insert(n: number): { ok: boolean; reason?: string } {
     if (this.sm?.ctx.isFreeRound || this.sm?.ctx.isDoubleRound) {
       return { ok: false, reason: '特殊回合无需额外投珠' }
@@ -123,15 +132,6 @@ export class GameStore {
     consumeGadget(this.player, gadgetId)
     this.commit()
     return { ok: true }
-  }
-
-  toggleMode(): boolean {
-    if (!this.sm) return false
-    const p = this.sm.phase
-    if (p !== 'IDLE' && p !== 'READY') return false
-    this.player.mode = this.player.mode === 'ball' ? 'card' : 'ball'
-    this.commit()
-    return true
   }
 
   redeem(): boolean {

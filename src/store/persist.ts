@@ -29,7 +29,7 @@ export function loadPlayer(): PlayerState {
     const data = JSON.parse(raw) as Partial<PlayerState>
     if (!data || data.version !== 1) return createPlayer()
     const fresh = createPlayer()
-    const { energyLamps: _l, energyProgress: _p, ...rest } = data as Record<string, unknown>
+    const { energyLamps: _l, energyProgress: _p, mode: _m, ...rest } = data as Record<string, unknown>
     const merged = { ...fresh, ...rest } as PlayerState
     return {
       ...merged,
