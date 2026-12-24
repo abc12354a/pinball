@@ -1,0 +1,170 @@
+import { CONFIG } from '../../../config/config'
+import { mulberry32 } from '../rng'
+import { StateMachine } from '../stateMachine'
+import { PlinkoWorld } from '../../physics/world'
+import { createBoard, laneIndexOf } from '../../render/board'
+import { applySettle, buyGadget, consumeGadget, createPlayer } from '../../../store/wallet'
+
+function makeMachine(seed = 101) {
+  const clock = { t: 1000 }
+  const sm = new StateMachine({
+    rng: mulberry32(seed),
+    now: () => clock.t
+  })
+  return { sm, clock }
+}
+
+describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 / 双球物理', () => {
+  it('免费盲盒局：START_FREE_ROUND 零成本开局、自动摇倍、正常结算', () => {
+    const { sm, clock } = makeMachine(12)
+    sm.dispatch({ t: 'START_FREE_ROUND', bet: 30 })
+    expect(sm.phase).toBe('ROLL_MULT')
+    expect(sm.ctx.isFreeRound).toBe(true)
+    expect(sm.ctx.betTotal).toBe(30)
+
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    expect(sm.phase).toBe('BET_WINDOW')
+
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.6 })
+    expect(sm.phase).toBe('PHYSICS')
+
+    sm.dispatch({ t: 'LANDED', lane: sm.ctx.targetLane })
+    expect(sm.phase).toBe('SETTLE')
+    sm.dispatch({ t: 'SETTLE_DONE' })
+    expect(sm.phase).toBe('IDLE')
+    expect(sm.ctx.isFreeRound).toBe(false)
+  })
+
+  it('连黑 5 局后 rollMysteryOffer 必出 3 个互不相同的盲盒筹码', () => {
+    const { sm } = makeMachine(42)
+    sm.ctx.lossStreak = 2
+    expect(sm.rollMysteryOffer()).toBeNull()
+
+    sm.ctx.lossStreak = 5
+    const offer = sm.rollMysteryOffer()
+    expect(offer).not.toBeNull()
+    expect(offer!.length).toBe(3)
+    expect(new Set(offer!).size).toBe(3)
+    for (const v of offer!) {
+      expect(CONFIG.mystery.stakePool).toContain(v)
+    }
+  })
+
+  it('道具：邻灯扩充器(+1灯) / 倍数重摇器(>=4×) / 止损保险丝(60%返还)', () => {
+    const { sm, clock } = makeMachine(7)
+    sm.dispatch({ t: 'INSERT', n: 20 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    expect(sm.phase).toBe('BET_WINDOW')
+
+    // 重摇倍数保证 >= 4×
+    sm.dispatch({ t: 'APPLY_GADGET', gadget: 'reroll_mult' })
+    expect(sm.phase).toBe('ROLL_MULT')
+    expect(sm.ctx.mult).toBeGreaterThanOrEqual(4)
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    expect(sm.phase).toBe('BET_WINDOW')
+
+    // 邻灯扩充器额外点亮 1 盏灯
+    const beforeLit = sm.ctx.litLanes.length
+    sm.dispatch({ t: 'APPLY_GADGET', gadget: 'extra_lamp' })
+    expect(sm.ctx.litLanes.length).toBe(beforeLit + 1)
+
+    // 激活止损保险丝
+    sm.dispatch({ t: 'APPLY_GADGET', gadget: 'shield' })
+    expect(sm.ctx.activeGadgets).toContain('shield')
+
+    // 若落入熄灯轨道，触发 60% 本金返还
+    const unlit = Array.from({ length: 12 }, (_, i) => i).find(
+      (i) => !sm.ctx.litLanes.includes(i)
+    )!
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.5 })
+    sm.ctx.targetLane = unlit
+    sm.dispatch({ t: 'LANDED', lane: unlit })
+    expect(sm.ctx.lastSettle?.isWin).toBe(false)
+    expect(sm.ctx.lastSettle?.refundedBalls).toBe(Math.round(20 * CONFIG.gadgetParams.shieldRefundRate))
+  })
+
+  it('道具：双球弹射器同时发射 2 球，双命中触发 1.5× 暴击', () => {
+    const { sm, clock } = makeMachine(99)
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'APPLY_GADGET', gadget: 'twin_ball' })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.65 })
+    expect(sm.ctx.companionTargetLane).toBeGreaterThanOrEqual(0)
+
+    const litLane = sm.ctx.litLanes[0]
+    sm.ctx.targetLane = litLane
+    sm.ctx.companionTargetLane = litLane
+    const expectedBase = 10 * sm.ctx.mult
+    sm.dispatch({ t: 'LANDED', lane: litLane, companionLane: litLane })
+    expect(sm.ctx.lastSettle?.isWin).toBe(true)
+    expect(sm.ctx.lastSettle?.doubleHit).toBe(true)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(Math.round(expectedBase * CONFIG.gadgetParams.twinDoubleHitMult))
+  })
+
+  it('翻倍博弈闪电局：亮 6 灯，命中返还 2× 奖金，未中归零', () => {
+    const { sm } = makeMachine(55)
+    sm.dispatch({ t: 'START_DOUBLE_ROUND', stake: 40 })
+    expect(sm.phase).toBe('FIRE')
+    expect(sm.ctx.isDoubleRound).toBe(true)
+    expect(sm.ctx.litLanes.length).toBe(6)
+
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.5 })
+    const winLane = sm.ctx.litLanes[0]
+    sm.ctx.targetLane = winLane
+    sm.dispatch({ t: 'LANDED', lane: winLane })
+    expect(sm.ctx.lastSettle?.isWin).toBe(true)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(80)
+    expect(sm.ctx.lastSettle?.isDoubleRound).toBe(true)
+  })
+
+  it('双球物理：主球与副球均 100% 纯物理落入目标轨道，零跨洞瞬移', () => {
+    const layout = createBoard()
+    const world = new PlinkoWorld(layout)
+    for (let i = 0; i < 24; i++) {
+      const t1 = i % 12
+      const t2 = (i + 5) % 12
+      let landedPair: [number, number | undefined] | null = null
+      world.onLanded = (l1, l2) => {
+        landedPair = [l1, l2]
+      }
+      world.setTargetLane(t1)
+      world.setCompanionTargetLane(t2)
+      world.launch(0.55)
+      let steps = 0
+      while (!landedPair && steps < 3500) {
+        world.step(1 / 120)
+        steps++
+      }
+      expect(landedPair).toEqual([t1, t2])
+      expect(laneIndexOf(layout, world.bx)).toBe(t1)
+      expect(laneIndexOf(layout, world.companion!.bx)).toBe(t2)
+    }
+  })
+
+  it('钱包积分购买与消耗道具、止损返还入账正确', () => {
+    const p = createPlayer()
+    p.points = 30
+    expect(buyGadget(p, 'extra_lamp')).toBe(true)
+    expect(p.points).toBe(15)
+    expect(consumeGadget(p, 'extra_lamp')).toBe(true)
+
+    const beforeBalls = p.balls
+    const { sm } = makeMachine(1)
+    applySettle(
+      p,
+      { isWin: false, winBalls: 0, refundedBalls: 12, cards: 0, cardIds: [] },
+      sm.ctx
+    )
+    expect(p.balls).toBe(beforeBalls + 12)
+  })
+})

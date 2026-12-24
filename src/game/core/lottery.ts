@@ -4,15 +4,10 @@ import type { RNG } from './rng'
 
 /**
  * 概率核心：纯函数，无副作用。
- * 与 scripts/simulate.ts 共用 —— 调难度只改 CONFIG，不改这里。
- *
- * 三层分离（规格书 8(2)）：
- *   倍数抽取 rollMult（W1）
- *   落道抽取 pickLane（W2 + 蓄力偏移 + 卡片模式增益）
- *   亮灯位 litLanesOf（W3）→ 命中判定 isWin
+ * 与 scripts/simulate.ts 共用 —— 基础模式保持严格 RTP=0.83，
+ * 并支持自定义亮灯集合（邻灯扩充/过载/FEVER）与临时偏磁增益（幸运偏磁贴/翻倍决胜球）。
  */
 
-/** 加权随机取索引 */
 export function weightedPick(rng: RNG, weights: readonly number[]): number {
   let total = 0
   for (let i = 0; i < weights.length; i++) total += weights[i]
@@ -24,35 +19,70 @@ export function weightedPick(rng: RNG, weights: readonly number[]): number {
   return weights.length - 1
 }
 
-/** 倍数抽取：从 2/4/6/8/10 五档按 W1 加权随机 */
 export function rollMult(rng: RNG, cfg: typeof CONFIG = CONFIG): number {
   return cfg.mult.levels[weightedPick(rng, cfg.mult.weights)]
 }
 
-/** W3：该倍数下亮灯的轨道索引 */
+/** 重摇倍数道具专用：从 >= 4× 档位按原相对权重抽取 */
+export function rollHighMult(rng: RNG, cfg: typeof CONFIG = CONFIG): number {
+  const levels: number[] = []
+  const weights: number[] = []
+  for (let i = 0; i < cfg.mult.levels.length; i++) {
+    if (cfg.mult.levels[i] >= 4) {
+      levels.push(cfg.mult.levels[i])
+      weights.push(cfg.mult.weights[i])
+    }
+  }
+  return levels[weightedPick(rng, weights)]
+}
+
 export function litLanesOf(mult: number, cfg: typeof CONFIG = CONFIG): number[] {
   return cfg.lanes.litPatternByMult[mult] ?? []
 }
 
-/** 命中判定：落道 ∈ 亮灯轨道 */
-export function isWin(lane: number, mult: number, cfg: typeof CONFIG = CONFIG): boolean {
-  return litLanesOf(mult, cfg).indexOf(lane) >= 0
+export function isWin(
+  lane: number,
+  mult: number,
+  cfg: typeof CONFIG = CONFIG,
+  customLit?: readonly number[]
+): boolean {
+  const lit = customLit ?? litLanesOf(mult, cfg)
+  return lit.indexOf(lane) >= 0
+}
+
+/** 寻找一个贴近当前亮灯轨的未亮相邻轨道（用于 FEVER / 邻灯扩充 / 过载加灯） */
+export function pickAdjacentUnlitLane(
+  lit: readonly number[],
+  laneCount: number = CONFIG.board.laneCount
+): number {
+  const candidates: number[] = []
+  for (const l of lit) {
+    if (l - 1 >= 0 && lit.indexOf(l - 1) < 0 && candidates.indexOf(l - 1) < 0) {
+      candidates.push(l - 1)
+    }
+    if (l + 1 < laneCount && lit.indexOf(l + 1) < 0 && candidates.indexOf(l + 1) < 0) {
+      candidates.push(l + 1)
+    }
+  }
+  if (candidates.length > 0) return candidates[0]
+  for (let i = 0; i < laneCount; i++) {
+    if (lit.indexOf(i) < 0) return i
+  }
+  return -1
 }
 
 export interface PickLaneOpts {
   mult: number
-  /** 蓄力力度 [0,1]：满力偏中心、弱力偏边缘（对称小幅） */
   power: number
   mode: GameMode
+  /** 若提供，覆盖默认 W3 亮灯位（用于 FEVER / 道具加灯 / 翻倍局） */
+  litLanesOverride?: readonly number[]
+  /** 额外命中率倍率（幸运偏磁贴） */
+  hitRateBoost?: number
+  /** 强制固定命中率（翻倍博弈 50% 闪电局） */
+  fixedWinChance?: number
 }
 
-/**
- * 落道抽取 —— 在松手（CHARGE_END）瞬间调用，结果写入 ctx.targetLane。
- *
- * 权重合成：基础表（W2）× 蓄力偏移（中心权重 ×(1 + powerBiasMax·(2·power-1))，对称小幅 ≤12%）
- * 卡片模式增益用分组混合实现：命中率精确 ×boost（亮灯权重直接相乘是边际递减的，
- * 达不到规格书"得中率高 2-6 倍"），组内仍按相对权重分布，保证视觉落点一致。
- */
 export function pickLane(
   rng: RNG,
   opts: PickLaneOpts,
@@ -60,7 +90,7 @@ export function pickLane(
 ): number {
   const base = cfg.lanes.weights
   const n = base.length
-  const lit = litLanesOf(opts.mult, cfg)
+  const lit = opts.litLanesOverride ? [...opts.litLanesOverride] : litLanesOf(opts.mult, cfg)
   const bias = cfg.lanes.powerBiasMax * (2 * opts.power - 1)
   const center = (n - 1) / 2
 
@@ -68,7 +98,6 @@ export function pickLane(
   let litTotal = 0
   let offTotal = 0
   for (let i = 0; i < n; i++) {
-    // i 越靠中心 (1-d) 越大：power>0.5 抬中心，power<0.5 压中心
     const d = Math.abs(i - center) / center
     const w = base[i] * (1 + bias * (1 - d))
     weights[i] = w
@@ -76,17 +105,24 @@ export function pickLane(
     else offTotal += w
   }
 
-  if (opts.mode === 'card' && lit.length > 0 && litTotal > 0) {
+  if (opts.fixedWinChance !== undefined && lit.length > 0 && litTotal > 0) {
+    return pickInGroup(rng, weights, lit, rng() < opts.fixedWinChance)
+  }
+
+  let totalBoost = 1
+  if (opts.mode === 'card') totalBoost *= cfg.card.cardModeRateBoost
+  if (opts.hitRateBoost && opts.hitRateBoost > 1) totalBoost *= opts.hitRateBoost
+
+  if (totalBoost > 1 && lit.length > 0 && litTotal > 0) {
     const H = litTotal / (litTotal + offTotal)
-    const boosted = Math.min(H * cfg.card.cardModeRateBoost, 0.95)
+    const boosted = Math.min(H * totalBoost, 0.95)
     return pickInGroup(rng, weights, lit, rng() < boosted)
   }
   return weightedPick(rng, weights)
 }
 
-/** 组内抽取：inLit=true 在亮灯轨道内、false 在熄灯轨道内，按相对权重 */
 function pickInGroup(rng: RNG, weights: number[], lit: number[], inLit: boolean): number {
-  if (!inLit && offTotalOf(weights, lit) === 0) inLit = true // 无熄灯轨可落时兜底
+  if (!inLit && offTotalOf(weights, lit) === 0) inLit = true
   let total = 0
   for (let i = 0; i < weights.length; i++) {
     if ((lit.indexOf(i) >= 0) === inLit) total += weights[i]
@@ -108,20 +144,16 @@ function offTotalOf(weights: number[], lit: number[]): number {
   return t
 }
 
-/**
- * 结算（规格书第三、五节）：
- * - 弹珠模式：winBalls = bet × mult（未中 0）；出卡 = min(floor(winBalls/30), 5)
- * - 卡片模式：命中不退珠，按卡池权重抽 1..maxDraw 张
- */
 export function computeSettle(
   rng: RNG,
   bet: number,
   mult: number,
   lane: number,
   mode: GameMode,
-  cfg: typeof CONFIG = CONFIG
+  cfg: typeof CONFIG = CONFIG,
+  customLit?: readonly number[]
 ): SettleResult {
-  const win = isWin(lane, mult, cfg)
+  const win = isWin(lane, mult, cfg, customLit)
   if (!win) {
     return { isWin: false, winBalls: 0, cards: 0, cardIds: [] }
   }
@@ -136,8 +168,18 @@ export function computeSettle(
   return { isWin: true, winBalls, cards, cardIds: [] }
 }
 
-/** 卡池抽卡：{分值/类型/稀有度/权重} 配置表 */
 export function drawCard(rng: RNG, pool: readonly CardDef[] = CONFIG.cardPool): CardDef {
   const idx = weightedPick(rng, pool.map((c) => c.weight))
   return pool[idx]
+}
+
+/** 抽取 3 个互不相同的盲盒免费投珠选项 */
+export function drawMysteryStakes(rng: RNG, cfg: typeof CONFIG = CONFIG): number[] {
+  const pool = [...cfg.mystery.stakePool]
+  const picked: number[] = []
+  while (picked.length < 3 && pool.length > 0) {
+    const idx = Math.floor(rng() * pool.length)
+    picked.push(pool.splice(idx, 1)[0])
+  }
+  return picked
 }

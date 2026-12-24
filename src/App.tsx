@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { CONFIG } from './config/config'
+import { CONFIG, type GadgetId } from './config/config'
 import type { GameMode } from './game/core/types'
 import { GameEngine } from './game/GameEngine'
 import { soundManager } from './audio/soundManager'
@@ -13,7 +13,9 @@ import MissionsModal from './components/modals/MissionsModal'
 import SupplyModal from './components/modals/SupplyModal'
 import SettingsModal from './components/modals/SettingsModal'
 import CardRevealModal from './components/modals/CardRevealModal'
-import { FlameIcon } from './components/Icons'
+import MysteryBonusModal from './components/modals/MysteryBonusModal'
+import DoubleChallengeModal from './components/modals/DoubleChallengeModal'
+import { FlameIcon, SparkleIcon } from './components/Icons'
 
 type ActiveModal = 'cards' | 'missions' | 'supply' | 'settings' | null
 
@@ -29,7 +31,10 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null)
 
   const [activeModal, setActiveModal] = useState<ActiveModal>(null)
+  const [cardShopTab, setCardShopTab] = useState<'gadgets' | 'album' | 'shop'>('gadgets')
   const [revealingCards, setRevealingCards] = useState<string[] | null>(null)
+  const [mysteryOffer, setMysteryOffer] = useState<number[] | null>(null)
+  const [doubleOffer, setDoubleOffer] = useState<number | null>(null)
   const [soundOn, setSoundOn] = useState(() => soundManager.isSoundEnabled())
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const toastIdRef = useRef(1)
@@ -39,7 +44,7 @@ export default function App() {
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }])
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id))
-    }, 2200)
+    }, 2400)
   }, [])
 
   useEffect(() => {
@@ -58,6 +63,34 @@ export default function App() {
         }
       },
       onBumperReward: store.handleBumperReward,
+      onBumperOverdrive: (bonusBalls) => {
+        store.handleBumperReward(bonusBalls)
+        notify(`黄金钉充能满格！弹珠喷泉 +${bonusBalls} 珠`, 'success')
+      },
+      onOverload: (mult) => {
+        notify(`电路过载！${mult}× 高倍额外点亮 1 盏红灯`, 'success')
+      },
+      onRoundComplete: (lastSettle, roundCtx) => {
+        // 1. 中奖后翻倍博弈：普通/免费弹珠局赢得 >= 25 珠即可触发
+        if (
+          lastSettle &&
+          lastSettle.isWin &&
+          !roundCtx.isDoubleRound &&
+          roundCtx.mode === 'ball' &&
+          lastSettle.winBalls >= CONFIG.doubleChallenge.minWinBalls
+        ) {
+          setDoubleOffer(lastSettle.winBalls)
+          return
+        }
+        // 2. 连黑触发「老板暗箱免费盲盒局」
+        if (lastSettle && !lastSettle.isWin && !roundCtx.isFreeRound && !roundCtx.isDoubleRound) {
+          const offer = engine.sm.rollMysteryOffer()
+          if (offer && offer.length === 3) {
+            soundManager.playFever()
+            setMysteryOffer(offer)
+          }
+        }
+      },
       getMode: () => store.player.mode
     })
     engineRef.current = engine
@@ -96,7 +129,7 @@ export default function App() {
       engine.destroy()
       engineRef.current = null
     }
-  }, [store])
+  }, [store, notify])
 
   const insertBalls = useCallback(
     (n: number) => {
@@ -121,6 +154,44 @@ export default function App() {
       }
     }
   }, [insertBalls])
+
+  const handleUseGadget = useCallback(
+    (id: GadgetId) => {
+      const def = CONFIG.gadgets.find((g) => g.id === id)
+      const r = store.useGadget(id)
+      if (!r.ok) {
+        notify(r.reason ?? '当前无法使用该道具', 'warn')
+        return
+      }
+      soundManager.playBumper()
+      notify(`已激活「${def?.name ?? id}」`, 'success')
+    },
+    [store, notify]
+  )
+
+  const handleStartFreeRound = useCallback(
+    (stake: number) => {
+      setMysteryOffer(null)
+      if (store.startFreeRound(stake)) {
+        engineRef.current?.triggerFeeder(Math.min(10, stake))
+        notify(`老板请客免费局（${stake} 珠）已启动！`, 'success')
+      }
+    },
+    [store, notify]
+  )
+
+  const handleAcceptDouble = useCallback(() => {
+    if (doubleOffer === null) return
+    const stake = doubleOffer
+    setDoubleOffer(null)
+    const r = store.startDoubleChallenge(stake)
+    if (!r.ok) {
+      notify(r.reason ?? '无法开启翻倍挑战', 'warn')
+      return
+    }
+    soundManager.playFever()
+    notify(`翻倍决胜局！亮 6 灯一球冲 +${stake * 2} 珠`, 'success')
+  }, [doubleOffer, store, notify])
 
   const handleToggleMode = useCallback(
     (target: GameMode) => {
@@ -147,8 +218,17 @@ export default function App() {
     engineRef.current?.setBallSkin(color, glow)
   }, [])
 
+  const openGadgetShop = useCallback(() => {
+    setCardShopTab('gadgets')
+    setActiveModal('cards')
+  }, [])
+
   useEffect(() => {
-    const anyModalOpen = activeModal !== null || (revealingCards !== null && revealingCards.length > 0)
+    const anyModalOpen =
+      activeModal !== null ||
+      (revealingCards !== null && revealingCards.length > 0) ||
+      mysteryOffer !== null ||
+      doubleOffer !== null
     if (anyModalOpen) return
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -201,7 +281,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [activeModal, revealingCards, insertBalls, handleQuickPlay])
+  }, [activeModal, revealingCards, mysteryOffer, doubleOffer, insertBalls, handleQuickPlay])
 
   const sm = engineRef.current?.sm
   const ctx = sm?.ctx
@@ -216,7 +296,10 @@ export default function App() {
           player={player}
           soundOn={soundOn}
           onToggleSound={handleToggleSound}
-          onOpenCards={() => setActiveModal('cards')}
+          onOpenCards={() => {
+            setCardShopTab('album')
+            setActiveModal('cards')
+          }}
           onOpenMissions={() => setActiveModal('missions')}
           onOpenSupply={() => setActiveModal('supply')}
           onOpenSettings={() => setActiveModal('settings')}
@@ -246,7 +329,17 @@ export default function App() {
                 <span className={`live-chip ${player.mode === 'card' ? 'card' : ''}`}>
                   {player.mode === 'card' ? 'CARD ×3' : 'BALL MODE'}
                 </span>
-                {ctx?.feverActive && (
+                {ctx?.isFreeRound && (
+                  <span className="live-chip card">
+                    <SparkleIcon size={11} /> FREE
+                  </span>
+                )}
+                {ctx?.isDoubleRound && (
+                  <span className="live-chip fever">
+                    <FlameIcon size={11} /> 2× DOUBLE
+                  </span>
+                )}
+                {ctx?.feverActive && !ctx?.isDoubleRound && (
                   <span className="live-chip fever">
                     <FlameIcon size={11} /> FEVER
                   </span>
@@ -265,16 +358,23 @@ export default function App() {
             phase={phase}
             mult={ctx?.mult ?? 0}
             betTotal={ctx?.betTotal ?? 0}
+            litCount={ctx?.litLanes.length ?? 0}
             windowEndTs={ctx?.windowEndTs ?? 0}
             mode={player.mode}
             canStart={sm?.canStart ?? false}
             feverActive={ctx?.feverActive ?? false}
             comboCount={ctx?.comboCount ?? 0}
+            isFreeRound={ctx?.isFreeRound ?? false}
+            isDoubleRound={ctx?.isDoubleRound ?? false}
+            gadgetsOwned={player.gadgets}
+            activeGadgets={ctx?.activeGadgets ?? []}
             lastSettle={ctx?.lastSettle ?? null}
             onInsert={insertBalls}
             onQuickPlay={handleQuickPlay}
             onConfirmBet={() => sm?.dispatch({ t: 'CONFIRM_BET' })}
             onToggleMode={handleToggleMode}
+            onUseGadget={handleUseGadget}
+            onOpenGadgetShop={openGadgetShop}
             onChargeStart={() => engineRef.current?.handleChargeStart()}
             onChargeEnd={() => engineRef.current?.handleChargeEnd()}
             onFire={(power) => engineRef.current?.launchWithPower(power ?? 0.68)}
@@ -287,6 +387,7 @@ export default function App() {
       {activeModal === 'cards' && (
         <CardShopModal
           store={store}
+          initialTab={cardShopTab}
           onClose={() => setActiveModal(null)}
           onEquipSkin={handleEquipSkin}
           onNotify={notify}
@@ -323,6 +424,22 @@ export default function App() {
         <CardRevealModal
           cardIds={revealingCards}
           onClose={() => setRevealingCards(null)}
+        />
+      )}
+
+      {mysteryOffer && mysteryOffer.length > 0 && (
+        <MysteryBonusModal
+          options={mysteryOffer}
+          onStartFreeRound={handleStartFreeRound}
+          onSkip={() => setMysteryOffer(null)}
+        />
+      )}
+
+      {doubleOffer !== null && (
+        <DoubleChallengeModal
+          wonBalls={doubleOffer}
+          onAccept={handleAcceptDouble}
+          onDecline={() => setDoubleOffer(null)}
         />
       )}
     </div>

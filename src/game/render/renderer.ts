@@ -99,7 +99,7 @@ export class Renderer {
     out.y = this.feederPathY[this.feederPathY.length - 1]
   }
 
-  celebrate(lane: number, winBalls = 0): void {
+  celebrate(lane: number, winBalls = 0, customLabel?: string): void {
     this.winFlash = 1.15
     this.winLane = lane
     this.shake.addTrauma(0.5)
@@ -114,8 +114,26 @@ export class Renderer {
     this.payoutTotal = winBalls
     this.payoutShown = 0
     this.payoutTimer = 2.2
-    const text = winBalls > 80 ? 'JACKPOT!' : winBalls > 0 ? `+${winBalls} 珠` : '抽卡命中!'
-    this.floatingTexts.spawn(text, cx, this.layout.lanes.landY - 26, '#ffca47', 22)
+    const text =
+      customLabel ?? (winBalls > 80 ? 'JACKPOT!' : winBalls > 0 ? `+${winBalls} 珠` : '抽卡命中!')
+    this.floatingTexts.spawn(text, cx, this.layout.lanes.landY - 26, '#ffca47', 21)
+  }
+
+  /** 黄金蘑菇钉 5 格充能满格：弹珠喷泉奖励 */
+  celebrateOverdrive(bonusBalls: number): void {
+    const L = this.layout
+    this.shake.addTrauma(0.6)
+    this.particles.burst(L.width / 2, L.height * 0.42, 42, ['#ffca47', '#ff6242', '#ffffff'])
+    this.particles.confetti(L.width, 40)
+    this.payoutHopper.spawnFromLane(L.width / 2, L.height * 0.48, 22)
+    this.floatingTexts.spawn(`充能喷泉 +${bonusBalls} 珠!`, L.width / 2, L.height * 0.28, '#ffca47', 22)
+  }
+
+  /** 止损保险丝返还本金提示 */
+  celebrateRefund(refundBalls: number): void {
+    const L = this.layout
+    this.particles.burst(L.width / 2, L.lanes.landY - 12, 16, ['#45d4a3', '#ffffff'])
+    this.floatingTexts.spawn(`止损返还 +${refundBalls} 珠`, L.width / 2, L.height * 0.62, '#67e8bd', 18)
   }
 
   celebrateBumper(x: number, y: number): void {
@@ -211,6 +229,7 @@ export class Renderer {
 
     this.drawEnamelPlayfield()
     this.drawGeometricArtwork()
+    this.drawBumperChargePips()
 
     if (this.winFlash > 0 && this.winLane >= 0) {
       this.drawWinningBeam(this.winLane)
@@ -231,6 +250,7 @@ export class Renderer {
     if (rolling || this.multLockFlash > 0) this.drawMultDrum()
     this.drawFeederBalls()
     this.drawBall()
+    this.drawCompanionBall()
     this.payoutHopper.draw(ctx)
     this.particles.draw(ctx)
     this.floatingTexts.draw(ctx)
@@ -238,6 +258,40 @@ export class Renderer {
     if (isCharging) this.drawPowerGauge()
     this.drawGlassHighlight()
 
+    ctx.restore()
+  }
+
+  /** 顶部拱冠：5 格黄金蘑菇钉充能灯（满 5 格触发弹珠喷泉 +25 珠） */
+  private drawBumperChargePips(): void {
+    const ctx = this.ctx
+    const L = this.layout
+    const total = CONFIG.bumpers.chargeTarget
+    const filled = Math.min(total, this.sm.ctx.bumperCharge)
+    const spacing = 14
+    const startX = L.width * 0.5 - ((total - 1) * spacing) / 2
+    const y = 47
+
+    ctx.save()
+    for (let i = 0; i < total; i++) {
+      const x = startX + i * spacing
+      const isLit = i < filled
+      if (isLit) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, 9)
+        g.addColorStop(0, 'rgba(255, 224, 120, 0.9)')
+        g.addColorStop(1, 'rgba(255, 165, 0, 0)')
+        ctx.fillStyle = g
+        ctx.beginPath()
+        ctx.arc(x, y, 9, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.fillStyle = isLit ? '#ffca47' : 'rgba(255, 255, 255, 0.14)'
+      ctx.beginPath()
+      ctx.arc(x, y, 3.4, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = isLit ? '#fff7d6' : 'rgba(255, 255, 255, 0.25)'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
+    }
     ctx.restore()
   }
 
@@ -823,6 +877,70 @@ export class Renderer {
 
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)'
     ctx.lineWidth = 0.9
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  /** 双球弹射器副球渲染（专属鎏金光泽，与主球清晰区分） */
+  private drawCompanionBall(): void {
+    const c = this.world.companion
+    if (!c || c.state === 'idle' || c.delay > 0) return
+    const ctx = this.ctx
+    const L = this.layout
+
+    const inPocket = c.state === 'sinking' || c.state === 'landed'
+    let pocketP = 0
+    if (inPocket) {
+      pocketP = Math.max(0, Math.min(1, (c.by - L.lanes.landY) / SINK_DEPTH))
+      const px = L.lanes.left + L.lanes.width * ((c.landedLane >= 0 ? c.landedLane : 0) + 0.5)
+      const py = L.lanes.landY + L.height * 0.014
+      ctx.beginPath()
+      ctx.ellipse(px, py, L.lanes.width * 0.34, 5, 0, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
+      ctx.fill()
+    }
+
+    const n = Math.min(c.trailLen, c.trailX.length)
+    for (let i = 1; i <= n; i++) {
+      const idx = (c.trailLen - i + c.trailX.length * 2) % c.trailX.length
+      const alpha = 0.28 * (1 - i / n)
+      if (alpha <= 0.02) continue
+      ctx.fillStyle = `rgba(255, 198, 66, ${alpha})`
+      ctx.beginPath()
+      ctx.arc(c.trailX[idx], c.trailY[idx], L.ballRadius * (1 - i / (n * 1.55)), 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    const r = L.ballRadius * (1 - 0.52 * pocketP)
+    const speed = Math.sqrt(c.bvx * c.bvx + c.bvy * c.bvy)
+    const stretch = 1 + Math.min(0.22, speed / 1450)
+    const squash = 1 / Math.sqrt(stretch)
+    const angle = Math.atan2(c.bvy, c.bvx)
+
+    if (!inPocket) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)'
+      ctx.beginPath()
+      ctx.arc(c.bx + 2.4, c.by + 3.6, r * 0.96, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    ctx.save()
+    ctx.globalAlpha = 1 - 0.72 * pocketP
+    ctx.translate(c.bx, c.by)
+    if (speed > 40) ctx.rotate(angle)
+    ctx.scale(stretch, squash)
+
+    const g = ctx.createRadialGradient(-r * 0.32, -r * 0.36, 1, 0, 0, r)
+    g.addColorStop(0, '#ffffff')
+    g.addColorStop(0.36, '#ffe07d')
+    g.addColorStop(1, '#d97706')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.arc(0, 0, r, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.strokeStyle = 'rgba(255, 250, 224, 0.8)'
+    ctx.lineWidth = 1
     ctx.stroke()
     ctx.restore()
   }

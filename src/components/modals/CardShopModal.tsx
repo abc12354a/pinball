@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CONFIG } from '../../config/config'
+import { CONFIG, type GadgetId } from '../../config/config'
 import type { GameStore } from '../../store/gameStore'
 import { cardDefOf } from '../../store/wallet'
 import { soundManager } from '../../audio/soundManager'
@@ -8,28 +8,41 @@ import ModalShell from './ModalShell'
 
 export interface CardShopModalProps {
   store: GameStore
+  initialTab?: 'gadgets' | 'album' | 'shop'
   onClose: () => void
   onEquipSkin: (color: string, glow: string) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'warn') => void
 }
 
 function CardEmblem({ id }: { id: string }) {
-  if (id === 'legend') return <FlameIcon size={20} style={{ color: 'var(--brass-bright)' }} />
-  if (id === 'epic') return <GemIcon size={20} style={{ color: 'var(--brass-bright)' }} />
-  if (id === 'lucky') return <SparkleIcon size={20} style={{ color: 'var(--jade-bright)' }} />
-  if (id === 'sustain') return <BoltIcon size={20} style={{ color: 'var(--jade-bright)' }} />
+  if (id === 'legend') return <FlameIcon size={20} style={{ color: 'var(--vermilion)' }} />
+  if (id === 'epic') return <GemIcon size={20} style={{ color: 'var(--marigold-deep)' }} />
+  if (id === 'lucky') return <SparkleIcon size={20} style={{ color: 'var(--jade)' }} />
+  if (id === 'sustain') return <BoltIcon size={20} style={{ color: 'var(--jade)' }} />
   return <SteelBallIcon size={20} />
 }
 
 export default function CardShopModal({
   store,
+  initialTab = 'gadgets',
   onClose,
   onEquipSkin,
   onNotify
 }: CardShopModalProps) {
-  const [activeTab, setActiveTab] = useState('album')
+  const [activeTab, setActiveTab] = useState<string>(initialTab)
   const p = store.player
   const sustainCount = p.cards['sustain'] ?? 0
+
+  const handleBuyGadget = (id: GadgetId) => {
+    const def = CONFIG.gadgets.find((g) => g.id === id)
+    if (!def) return
+    if (store.buyGadget(id)) {
+      soundManager.playCoin()
+      onNotify(`已购入「${def.name}」×1`, 'success')
+    } else {
+      onNotify(`积分不足（需要 ${def.costPoints} 积分，可切换卡片模式赚取）`, 'warn')
+    }
+  }
 
   const handleRedeem = () => {
     if (store.redeem()) {
@@ -75,17 +88,53 @@ export default function CardShopModal({
 
   return (
     <ModalShell
-      title="卡牌工坊与积分商城"
+      title="黑科技道具与卡牌工坊"
       icon={<CardsIcon size={18} />}
       tabs={[
+        { id: 'gadgets', label: '积分黑市' },
         { id: 'album', label: '卡牌图鉴' },
-        { id: 'synergy', label: '收集羁绊' },
-        { id: 'shop', label: '积分商城' }
+        { id: 'shop', label: '外观与补给' }
       ]}
       activeTab={activeTab}
       onTabChange={setActiveTab}
       onClose={onClose}
     >
+      {activeTab === 'gadgets' && (
+        <>
+          <div className="hardware-label">
+            <span>黑科技作弊道具 · 局内快捷槽一键激活</span>
+            <span className="tabular">当前积分 {p.points}</span>
+          </div>
+          <div className="list-stack">
+            {CONFIG.gadgets.map((g) => {
+              const owned = p.gadgets[g.id] ?? 0
+              return (
+                <div key={g.id} className={`list-row-card ${owned > 0 ? 'highlight' : ''}`}>
+                  <div className="row-info">
+                    <div className="row-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span>{g.name}</span>
+                      <span className="rarity-tag r-SR">{g.timing}</span>
+                      {owned > 0 && <span className="rarity-tag r-R">持有 ×{owned}</span>}
+                    </div>
+                    <div className="row-sub">{g.desc}</div>
+                  </div>
+                  <button
+                    id={`buy-gadget-${g.id}`}
+                    type="button"
+                    className="btn-brass tabular"
+                    disabled={p.points < g.costPoints}
+                    style={{ flexShrink: 0 }}
+                    onClick={() => handleBuyGadget(g.id)}
+                  >
+                    {g.costPoints} 积分
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+
       {activeTab === 'album' && (
         <>
           <div className="card-album-grid">
@@ -118,47 +167,9 @@ export default function CardShopModal({
         </>
       )}
 
-      {activeTab === 'synergy' && (
-        <div className="list-stack">
-          {[
-            {
-              id: 'sustain',
-              title: '续航补给线',
-              desc: '持有续航补给卡，随时兑换 20 颗应急弹珠保障续航'
-            },
-            {
-              id: 'lucky',
-              title: '幸运光环',
-              desc: '集齐四叶幸运卡，点亮卡片图鉴进阶荣誉'
-            },
-            {
-              id: 'legend',
-              title: '御守锦鲤降世',
-              desc: '持有 SSR 御守锦鲤卡，达成最高稀有度收集里程碑'
-            }
-          ].map((item) => {
-            const active = (p.cards[item.id] ?? 0) > 0
-            return (
-              <div key={item.id} className={`list-row-card ${active ? 'highlight' : ''}`}>
-                <div className="row-info">
-                  <div className="row-title">{item.title}</div>
-                  <div className="row-sub">{item.desc}</div>
-                </div>
-                <span
-                  className={`rarity-tag ${active ? 'r-R' : ''}`}
-                  style={{ flexShrink: 0 }}
-                >
-                  {active ? '已激活' : '未解锁'}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
       {activeTab === 'shop' && (
         <>
-          <div className="section-caption">
+          <div className="hardware-label">
             <span>母球材质外观</span>
             <span className="tabular">当前积分 {p.points}</span>
           </div>
@@ -205,7 +216,7 @@ export default function CardShopModal({
             })}
           </div>
 
-          <div className="section-caption" style={{ marginTop: '6px' }}>
+          <div className="hardware-label" style={{ marginTop: '6px' }}>
             <span>积分兑换弹珠包</span>
           </div>
           <div className="list-stack">

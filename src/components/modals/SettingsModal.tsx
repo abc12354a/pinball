@@ -77,23 +77,23 @@ export default function SettingsModal({
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">2. 黄金蘑菇钉与 FEVER 连击</div>
+            <div className="row-title">2. 黄金蘑菇钉充能与 FEVER 连击</div>
             <div className="row-sub">
-              钉阵中段镶嵌 2 颗皇家鎏金弹跳钉，每次撞击即刻回弹并奖励 +1 弹珠。连续中奖累计 COMBO 收益加成，3 连胜自动激活【FEVER 狂热】，下局保底额外多亮 1 盏灯。
+              盘面中段设有 2 颗红白金 Pop Bumper 弹跳钉，每次撞击送 +1 弹珠并点亮顶部 1 格充能灯；攒满 5 格立即触发【充能喷泉 +25 弹珠】！连续 3 胜触发【FEVER 狂热】，下局自动多亮 1 盏灯。
             </div>
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">3. 弹珠模式 ⇄ 卡片模式</div>
+            <div className="row-title">3. 老板暗箱免费局与中奖翻倍挑战</div>
             <div className="row-sub">
-              弹珠模式命中即返还「投注 × 倍数」颗弹珠；卡片模式命中率提升至 3 倍，命中直接抽取 1～3 张图鉴卡片（含 SSR 锦鲤卡与可兑珠的续航卡）。
+              连续 3 局未中后有概率触发【老板暗箱盲盒局】（连黑 5 局必出），3 选 1 抽取 5–50 颗免费筹码 0 成本发射！单局赢得 ≥ 25 珠还可选择【翻倍闪电球】（12 轨亮 6 灯，50% 胜率直接翻倍）。
             </div>
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">4. 操作方式与快捷键</div>
+            <div className="row-title">4. 积分黑科技作弊道具</div>
             <div className="row-sub">
-              支持下拉右侧弹簧拉杆、直接按住机台画布蓄力，或使用键盘：数字键 1/2/3/4 投珠，Enter 开始，按住 Space 蓄力、松手发射。
+              在【卡册 → 积分黑市】可用积分购买 5 款黑科技道具（邻灯扩充器、倍数重摇器、双球弹射器、幸运偏磁贴、止损保险丝），局内快捷栏一键激活，助你精准冲刺高倍大奖！
             </div>
           </div>
         </div>

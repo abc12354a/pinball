@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { CONFIG } from '../config/config'
+import { CONFIG, type GadgetId } from '../config/config'
 import type { GameMode, Phase, SettleResult } from '../game/core/types'
 import { soundManager } from '../audio/soundManager'
-import { BoltIcon, CardsIcon, FlameIcon, SteelBallIcon } from './Icons'
+import { BoltIcon, CardsIcon, FlameIcon, SparkleIcon, SteelBallIcon } from './Icons'
 
 const PHASE_COPY: Record<Phase, string> = {
   IDLE: '待机中 · 可自选筹码或一键开局',
   READY: '已投珠 · 点击开始摇倍数',
   ROLL_MULT: '机械翻页鼓摇倍中…',
-  BET_WINDOW: '目标灯已亮 · 可加注或直接发射',
+  BET_WINDOW: '目标灯已亮 · 可加注 / 开道具 / 发射',
   FIRE: '拉杆 / 按住发射按钮蓄力出球',
   PHYSICS: '真实物理弹跳落道中…',
   SETTLE: '正在结算中奖奖励…',
@@ -19,16 +19,23 @@ export interface ControlDeckProps {
   phase: Phase
   mult: number
   betTotal: number
+  litCount: number
   windowEndTs: number
   mode: GameMode
   canStart: boolean
   feverActive: boolean
   comboCount: number
+  isFreeRound: boolean
+  isDoubleRound: boolean
+  gadgetsOwned: Partial<Record<GadgetId, number>>
+  activeGadgets: GadgetId[]
   lastSettle: SettleResult | null
   onInsert: (n: number) => void
   onQuickPlay: () => void
   onConfirmBet: () => void
   onToggleMode: (target: GameMode) => void
+  onUseGadget: (id: GadgetId) => void
+  onOpenGadgetShop: () => void
   onChargeStart: () => void
   onChargeEnd: () => void
   onFire: (power?: number) => void
@@ -38,16 +45,23 @@ export default function ControlDeck({
   phase,
   mult,
   betTotal,
+  litCount,
   windowEndTs,
   mode,
   canStart,
   feverActive,
   comboCount,
+  isFreeRound,
+  isDoubleRound,
+  gadgetsOwned,
+  activeGadgets,
   lastSettle,
   onInsert,
   onQuickPlay,
   onConfirmBet,
   onToggleMode,
+  onUseGadget,
+  onOpenGadgetShop,
   onChargeStart,
   onChargeEnd,
   onFire
@@ -70,8 +84,11 @@ export default function ControlDeck({
     return () => window.clearInterval(timer)
   }, [phase, windowEndTs])
 
-  const canInsert = phase === 'IDLE' || phase === 'READY' || phase === 'BET_WINDOW'
-  const canSwitchMode = phase === 'IDLE' || phase === 'READY'
+  const canInsert =
+    !isFreeRound &&
+    !isDoubleRound &&
+    (phase === 'IDLE' || phase === 'READY' || phase === 'BET_WINDOW')
+  const canSwitchMode = !isFreeRound && !isDoubleRound && (phase === 'IDLE' || phase === 'READY')
   const isFirePhase = phase === 'FIRE' || phase === 'BET_WINDOW'
   const isIdleQuick = phase === 'IDLE' && betTotal === 0
   const remainingMax = Math.max(0, CONFIG.bet.max - betTotal)
@@ -100,7 +117,6 @@ export default function ControlDeck({
     setHoldingFire(false)
     const heldMs = Date.now() - holdStartRef.current
     if (heldMs < 130) {
-      // 轻点快捷标准力道发射
       onFire(0.68)
     } else {
       onChargeEnd()
@@ -123,7 +139,13 @@ export default function ControlDeck({
   let heroLabel = '运行中…'
   if (isFirePhase) {
     heroClass = holdingFire ? 'fire charging' : 'fire'
-    heroLabel = holdingFire ? '松手发射母球' : '按住蓄力 / 点按发射'
+    heroLabel = holdingFire
+      ? '松手发射母球'
+      : isDoubleRound
+        ? '⚡ 发射闪电决胜球 (50% 翻倍)'
+        : activeGadgets.includes('twin_ball')
+          ? '按住蓄力 / 点按双球齐发'
+          : '按住蓄力 / 点按发射'
   } else if (canStart) {
     heroClass = 'start'
     heroLabel = '开始摇倍 · START'
@@ -147,9 +169,21 @@ export default function ControlDeck({
         <div className="oled-header">
           <span className="oled-phase">
             <span className={`oled-dot ${dotClass}`} />
-            {PHASE_COPY[phase]}
+            {isDoubleRound
+              ? '闪电翻倍局 · 6 灯亮起 (50% 翻倍)'
+              : isFreeRound
+                ? '免费盲盒奇遇局 · 0 成本发射'
+                : PHASE_COPY[phase]}
           </span>
-          {feverActive ? (
+          {isDoubleRound ? (
+            <span className="live-chip fever">
+              <FlameIcon size={11} /> 2× 决胜
+            </span>
+          ) : isFreeRound ? (
+            <span className="live-chip card">
+              <SparkleIcon size={11} /> 免费局
+            </span>
+          ) : feverActive ? (
             <span className="live-chip fever">
               <FlameIcon size={11} /> FEVER +{comboCount}
             </span>
@@ -162,10 +196,12 @@ export default function ControlDeck({
 
         <div className="oled-readouts">
           <div className="oled-stat">
-            <span className="oled-label">STAKE · 投注</span>
+            <span className="oled-label">
+              {isDoubleRound ? 'WAGER · 翻倍押注' : isFreeRound ? 'FREE · 免费筹码' : 'STAKE · 投注'}
+            </span>
             <div className="oled-num tabular">
               {betTotal}
-              <span className="oled-unit">/ {CONFIG.bet.max}</span>
+              {!isDoubleRound && <span className="oled-unit">/ {CONFIG.bet.max}</span>}
             </div>
           </div>
 
@@ -173,11 +209,7 @@ export default function ControlDeck({
             <span className="oled-label">MULTIPLIER · 倍数</span>
             <div className={`oled-num tabular ${mult > 0 ? 'amber' : 'dim'}`}>
               {mult > 0 ? `${mult}×` : '—'}
-              {mult > 0 && (
-                <span className="oled-unit">
-                  {(CONFIG.lanes.litPatternByMult[mult]?.length ?? 0) + (feverActive ? 1 : 0)}灯
-                </span>
-              )}
+              {litCount > 0 && <span className="oled-unit">{litCount}灯</span>}
             </div>
           </div>
         </div>
@@ -188,19 +220,37 @@ export default function ControlDeck({
           </div>
         )}
 
-        <div className={`oled-ticker ${lastSettle?.isWin && (phase === 'IDLE' || phase === 'SETTLE') ? 'win' : ''}`}>
+        <div
+          className={`oled-ticker ${
+            lastSettle?.isWin && (phase === 'IDLE' || phase === 'SETTLE') ? 'win' : ''
+          }`}
+        >
           {mult > 0 && (phase === 'BET_WINDOW' || phase === 'FIRE' || phase === 'PHYSICS') ? (
             <span style={{ color: 'var(--marigold-bright)' }}>
-              {mode === 'card'
-                ? '本局命中将抽取 1–3 张稀有图鉴卡'
-                : `本局命中预计退珠 +${betTotal * mult} 颗`}
+              {isDoubleRound
+                ? `命中任一亮灯直接翻倍至 +${betTotal * 2} 珠`
+                : mode === 'card'
+                  ? '本局命中将抽取 1–3 张稀有图鉴卡'
+                  : `本局命中预计退珠 +${betTotal * mult} 颗${
+                      activeGadgets.includes('twin_ball') ? '（双中 1.5×）' : ''
+                    }`}
             </span>
           ) : lastSettle ? (
-            lastSettle.isWin ? (
+            lastSettle.isDoubleRound ? (
+              lastSettle.isWin ? (
+                <span>翻倍成功！实得 +{lastSettle.winBalls} 颗弹珠</span>
+              ) : (
+                <span>翻倍挑战惜败，下次再搏！</span>
+              )
+            ) : lastSettle.isWin ? (
               <span>
-                命中亮灯！
+                {lastSettle.doubleHit ? '双星暴击！' : '命中亮灯！'}
                 {lastSettle.winBalls > 0 ? ` 退珠 +${lastSettle.winBalls}` : ''}
                 {lastSettle.cards > 0 ? ` · 抽卡 ${lastSettle.cards} 张` : ''}
+              </span>
+            ) : lastSettle.refundedBalls && lastSettle.refundedBalls > 0 ? (
+              <span style={{ color: '#45d4a3' }}>
+                止损保险丝生效！已返还 +{lastSettle.refundedBalls} 颗本金
               </span>
             ) : (
               <span>未落入亮灯轨道，再试一局</span>
@@ -240,11 +290,43 @@ export default function ControlDeck({
           <span className="mode-btn-title">
             <CardsIcon size={14} /> 卡片模式
           </span>
-          <span className="mode-btn-sub">命中率 ×3 · 直接抽卡</span>
+          <span className="mode-btn-sub">命中率 ×3 · 赚积分买道具</span>
         </button>
       </div>
 
-      {/* ── 3. 实体键帽筹码键 ── */}
+      {/* ── 3. 黑科技作弊道具快捷栏 ── */}
+      <div className="gadget-strip" aria-label="黑科技作弊道具栏">
+        {CONFIG.gadgets.map((g) => {
+          const owned = gadgetsOwned[g.id] ?? 0
+          const isActive = activeGadgets.includes(g.id)
+          const phaseOk =
+            !isDoubleRound &&
+            g.usablePhases.includes(phase as 'READY' | 'BET_WINDOW' | 'FIRE') &&
+            (g.id === 'reroll_mult' || !isActive)
+          const usable = owned > 0 && phaseOk
+
+          return (
+            <button
+              key={g.id}
+              id={`gadget-${g.id}`}
+              type="button"
+              className={`gadget-pill ${isActive ? 'equipped' : ''} ${usable ? 'ready' : ''} ${
+                owned === 0 ? 'empty' : ''
+              }`}
+              title={`${g.name}（${g.timing}）：${g.desc}`}
+              onClick={() => {
+                if (owned === 0) onOpenGadgetShop()
+                else onUseGadget(g.id)
+              }}
+            >
+              <span className="gadget-name">{g.shortName}</span>
+              <span className="gadget-qty tabular">{isActive ? 'ON' : owned > 0 ? `×${owned}` : '+'}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* ── 4. 实体键帽筹码键 ── */}
       <div className="stake-block">
         <div className="hardware-label">
           <span>投珠加注</span>
@@ -290,7 +372,7 @@ export default function ControlDeck({
         </div>
       </div>
 
-      {/* ── 4. 主机械拍击大键（支持一键开局 & 长按蓄力发射） ── */}
+      {/* ── 5. 主机械拍击大键 ── */}
       <div className="hero-action-group">
         <button
           id="btn-primary-action"

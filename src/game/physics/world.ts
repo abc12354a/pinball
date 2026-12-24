@@ -3,15 +3,12 @@ import { mulberry32, type RNG } from '../core/rng'
 import { laneCenterX, laneIndexOf, type BoardLayout } from '../render/board'
 
 /**
- * PlinkoWorld —— 100% 真实刚体碰撞钉板物理 + 确定性自然轨迹求解（零底段瞬移 / 零穿墙磁吸）。
+ * PlinkoWorld —— 100% 真实刚体碰撞钉板物理 + 确定性自然轨迹求解 + 双球齐发支持。
  *
- * 底层原理：
- * - 物理步进全程使用确定性 PRNG（mulberry32），无任何隐藏磁力、无强制改道。
- * - 所有漏斗导板、外墙、分道壁均按真实线段/圆帽碰撞求解，绝无穿墙或坐标跳变。
- * - 落道判定永远取真实物理位置 `laneIndexOf(L, bx)`，进入分道区后严格受分道壁约束，绝不可能跨洞瞬移。
- * - 当设定目标轨道 `targetLane >= 0`（概率主导模式）时，在发射瞬间调用轻量无头物理求解器，
- *   以玩家拉杆力度为基准搜索一条【100% 自然弹跳并真实落入 targetLane】的 `(launchPower, seed)`，
- *   随后回放完全一致的物理步进——既严格保持 W1/W2/W3 概率与 RTP，又保证每一帧弹跳完全符合物理直觉。
+ * 特点：
+ * - 主球与双球副球均运行完全一致的纯物理碰撞与零瞬移自然轨迹求解；
+ * - 所有漏斗斜坡、外墙、分道壁均采用双侧实体胶囊碰撞；
+ * - 落道判定永远取真实物理位置 `laneIndexOf(L, bx)`，绝不可能跨洞瞬移。
  */
 
 export type WorldState = 'idle' | 'flying' | 'sinking' | 'landed'
@@ -21,6 +18,7 @@ const MAX_SPEED = 1100
 const SINK_SPEED = 95
 export const SINK_DEPTH = 28
 const CAP_R = 1.5
+const COMPANION_DELAY_SEC = 0.22
 
 interface SolvedTrajectory {
   power: number
@@ -34,6 +32,22 @@ interface BallState {
   bvy: number
 }
 
+export interface CompanionBall {
+  state: WorldState
+  delay: number
+  bx: number
+  by: number
+  bvx: number
+  bvy: number
+  readonly trailX: Float32Array
+  readonly trailY: Float32Array
+  trailLen: number
+  landedLane: number
+  sinkLane: number
+  sinkTargetY: number
+  rng: RNG
+}
+
 const layoutBankCache = new WeakMap<BoardLayout, Map<number, SolvedTrajectory[]>>()
 
 function getLaneBank(layout: BoardLayout): Map<number, SolvedTrajectory[]> {
@@ -45,7 +59,6 @@ function getLaneBank(layout: BoardLayout): Map<number, SolvedTrajectory[]> {
   return bank
 }
 
-/** 真实线段胶囊碰撞（含两端圆帽，彻底消除斜坡/墙端穿墙跳变） */
 function collideSegment(
   b: BallState,
   x1: number,
@@ -82,14 +95,12 @@ function collideSegment(
   }
 }
 
-/** 统一刚体墙面、漏斗斜坡与分道壁碰撞（渲染与无头求解共用同一函数，逐比特一致） */
 function collideBoardGeometry(b: BallState, L: BoardLayout, r: number, e: number): void {
   const capRadius = r + CAP_R
   const outerL = L.lanes.left + L.lanes.width
   const outerR = L.lanes.left + L.lanes.width * (L.lanes.count - 1)
   const rampStartY = L.spawn.y + 12
 
-  // 1. 顶部左右漏斗斜坡导板（从外墙平滑过渡到外分道壁）+ 漏斗垂直段（双侧实体胶囊，绝不穿墙跳变）
   if (b.by + capRadius >= rampStartY && b.by - capRadius <= L.outerDividerBottom) {
     collideSegment(b, L.wallLeft, rampStartY, outerL, L.outerDividerTop, capRadius, e)
     collideSegment(b, L.wallRight, rampStartY, outerR, L.outerDividerTop, capRadius, e)
@@ -97,10 +108,8 @@ function collideBoardGeometry(b: BallState, L: BoardLayout, r: number, e: number
     collideSegment(b, outerR, L.outerDividerTop, outerR, L.outerDividerBottom, capRadius, e)
   }
 
-  // 2. 底部 12 轨分道壁（从顶端圆帽到口袋底部的真实胶囊隔板）
   if (b.by + capRadius >= L.lanes.top) {
     const wallBottom = L.lanes.landY + SINK_DEPTH
-    // 只需检测球附近的 2 根相邻分道壁
     const approx = Math.floor((b.bx - L.lanes.left) / L.lanes.width)
     const startIdx = Math.max(1, approx)
     const endIdx = Math.min(L.lanes.count - 1, approx + 1)
@@ -110,7 +119,6 @@ function collideBoardGeometry(b: BallState, L: BoardLayout, r: number, e: number
     }
   }
 
-  // 3. 左右外框硬墙 + 顶部天花板
   if (b.bx - r < L.wallLeft) {
     b.bx = L.wallLeft + r
     if (b.bvx < 0) b.bvx = -b.bvx * e
@@ -124,7 +132,6 @@ function collideBoardGeometry(b: BallState, L: BoardLayout, r: number, e: number
   }
 }
 
-/** 独立无头物理推演：与 PlinkoWorld.step(fixedDt) 逐比特同构，返回自然落道索引 */
 function simulateNaturalDrop(layout: BoardLayout, power: number, seed: number): number {
   const cfg = CONFIG.physics
   const dt = cfg.fixedDt
@@ -236,7 +243,6 @@ function solveNaturalTrajectory(
   const cached = bank.get(targetLane)
   const freshProbes = cached && cached.length >= 4 ? 2 : 12
 
-  // 1. 优先用紧贴玩家拉杆力度的实时物理探测，保证轨迹鲜活且 <1ms 完成
   for (let i = 0; i < freshProbes; i++) {
     const seed = (seedGen() * 0xffffffff) >>> 0
     const tryPower = clampP(desiredPower + (seedGen() * 2 - 1) * 0.1)
@@ -249,7 +255,6 @@ function solveNaturalTrajectory(
     record(landed, { power: tryPower, seed })
   }
 
-  // 2. 若目标轨道已有充足经验证的自然轨迹池，从最贴合玩家力度的候选中随机抽取
   const warm = bank.get(targetLane)
   if (warm && warm.length >= 3) {
     const sorted = warm
@@ -259,7 +264,6 @@ function solveNaturalTrajectory(
     return sorted[Math.floor(seedGen() * pickCount)].item
   }
 
-  // 3. 冷启动补齐：适度放宽力度搜索，同时顺带填充所有 12 条轨道的真实轨迹库
   for (let i = 0; i < 40; i++) {
     const seed = (seedGen() * 0xffffffff) >>> 0
     const tryPower = clampP(desiredPower + (seedGen() * 2 - 1) * 0.28)
@@ -302,7 +306,10 @@ export class PlinkoWorld {
   trailLen = 0
   readonly pegFlash: Float32Array
 
-  onLanded: ((lane: number) => void) | null = null
+  /** 双球模式副球（非双球局为 null） */
+  companion: CompanionBall | null = null
+
+  onLanded: ((lane: number, companionLane?: number) => void) | null = null
   onBumperHit: ((index: number) => void) | null = null
   onPegHit:
     | ((x: number, y: number, nx: number, ny: number, depthRatio: number, speed: number) => void)
@@ -312,6 +319,8 @@ export class PlinkoWorld {
   sinkLane = -1
   private sinkTargetY = 0
   private targetLane = -1
+  private companionTargetLane = -1
+  private landedDispatched = false
   private cfg = CONFIG.physics
   private layout: BoardLayout
   private rng: RNG = mulberry32(1)
@@ -324,6 +333,10 @@ export class PlinkoWorld {
 
   setTargetLane(lane: number): void {
     this.targetLane = lane
+  }
+
+  setCompanionTargetLane(lane: number): void {
+    this.companionTargetLane = lane
   }
 
   get target(): number {
@@ -354,28 +367,64 @@ export class PlinkoWorld {
     this.trailLen = 0
     this.landedLane = -1
     this.sinkLane = -1
+    this.landedDispatched = false
     this.state = 'flying'
+
+    // 双球弹射器：为副球同样求解一条 100% 真实的自然物理弹道（滞后 0.22s 出膛）
+    if (this.companionTargetLane >= 0) {
+      const compSolved = solveNaturalTrajectory(
+        this.layout,
+        Math.min(1, desiredPower + 0.08),
+        this.companionTargetLane,
+        Math.random
+      )
+      this.companion = {
+        state: 'flying',
+        delay: COMPANION_DELAY_SEC,
+        bx: this.layout.spawn.x,
+        by: this.layout.spawn.y,
+        bvx: -(140 + 300 * compSolved.power),
+        bvy: 30 + 60 * (1 - compSolved.power),
+        trailX: new Float32Array(TRAIL_LEN),
+        trailY: new Float32Array(TRAIL_LEN),
+        trailLen: 0,
+        landedLane: -1,
+        sinkLane: -1,
+        sinkTargetY: 0,
+        rng: mulberry32(compSolved.seed)
+      }
+    } else {
+      this.companion = null
+    }
   }
 
   step(dt: number): void {
+    this.stepPrimary(dt)
+    this.stepCompanion(dt)
+    this.decayFlash(dt)
+
+    if (!this.landedDispatched && this.state === 'landed') {
+      if (!this.companion || this.companion.state === 'landed') {
+        this.landedDispatched = true
+        this.onLanded?.(this.sinkLane, this.companion ? this.companion.sinkLane : undefined)
+      }
+    }
+  }
+
+  private stepPrimary(dt: number): void {
     if (this.state === 'sinking') {
       const tx = laneCenterX(this.layout, this.sinkLane)
       this.bvy += (SINK_SPEED - this.bvy) * Math.min(1, 8 * dt)
       this.by += this.bvy * dt
       this.bvx *= Math.max(0, 1 - 8 * dt)
       this.bx += (tx - this.bx) * Math.min(1, 10 * dt)
-      this.decayFlash(dt)
       if (this.by >= this.sinkTargetY) {
         this.by = this.sinkTargetY
         this.state = 'landed'
-        if (this.onLanded) this.onLanded(this.sinkLane)
       }
       return
     }
-    if (this.state !== 'flying') {
-      this.decayFlash(dt)
-      return
-    }
+    if (this.state !== 'flying') return
 
     const { gravity, pegRestitution, wallRestitution, jitter } = this.cfg
     const L = this.layout
@@ -387,11 +436,11 @@ export class PlinkoWorld {
       this.bvx += (this.rng() - 0.5) * 45
       if (this.bvy < 20) this.bvy += 25
     }
-    this.clampSpeed()
+    this.clampSpeed(this)
     this.bx += this.bvx * dt
     this.by += this.bvy * dt
 
-    this.collidePegs(r, pegRestitution, jitter)
+    this.collidePegsFor(this, this.rng, r, pegRestitution, jitter)
     collideBoardGeometry(this, L, r, wallRestitution)
 
     const idx = this.trailLen < TRAIL_LEN ? this.trailLen : this.trailLen % TRAIL_LEN
@@ -406,39 +455,92 @@ export class PlinkoWorld {
       this.sinkTargetY = L.lanes.landY + SINK_DEPTH
       this.state = 'sinking'
       this.trailLen = 0
-      this.decayFlash(dt)
+    }
+  }
+
+  private stepCompanion(dt: number): void {
+    const c = this.companion
+    if (!c) return
+    if (c.delay > 0) {
+      c.delay = Math.max(0, c.delay - dt)
       return
     }
-    this.decayFlash(dt)
+    if (c.state === 'sinking') {
+      const tx = laneCenterX(this.layout, c.sinkLane)
+      c.bvy += (SINK_SPEED - c.bvy) * Math.min(1, 8 * dt)
+      c.by += c.bvy * dt
+      c.bvx *= Math.max(0, 1 - 8 * dt)
+      c.bx += (tx - c.bx) * Math.min(1, 10 * dt)
+      if (c.by >= c.sinkTargetY) {
+        c.by = c.sinkTargetY
+        c.state = 'landed'
+      }
+      return
+    }
+    if (c.state !== 'flying') return
+
+    const { gravity, pegRestitution, wallRestitution, jitter } = this.cfg
+    const L = this.layout
+    const r = L.ballRadius
+
+    c.bvy += gravity * dt
+    const sp2 = c.bvx * c.bvx + c.bvy * c.bvy
+    if (sp2 < 1600) {
+      c.bvx += (c.rng() - 0.5) * 45
+      if (c.bvy < 20) c.bvy += 25
+    }
+    this.clampSpeed(c)
+    c.bx += c.bvx * dt
+    c.by += c.bvy * dt
+
+    this.collidePegsFor(c, c.rng, r, pegRestitution, jitter)
+    collideBoardGeometry(c, L, r, wallRestitution)
+
+    const idx = c.trailLen < TRAIL_LEN ? c.trailLen : c.trailLen % TRAIL_LEN
+    c.trailX[idx] = c.bx
+    c.trailY[idx] = c.by
+    c.trailLen++
+
+    if (c.by >= L.lanes.landY) {
+      const lane = laneIndexOf(L, c.bx)
+      c.landedLane = lane
+      c.sinkLane = lane
+      c.sinkTargetY = L.lanes.landY + SINK_DEPTH
+      c.state = 'sinking'
+      c.trailLen = 0
+    }
   }
 
   reset(): void {
     this.state = 'idle'
     this.targetLane = -1
+    this.companionTargetLane = -1
     this.landedLane = -1
     this.sinkLane = -1
     this.sinkTargetY = 0
     this.trailLen = 0
+    this.landedDispatched = false
+    this.companion = null
   }
 
-  private clampSpeed(): void {
-    const v2 = this.bvx * this.bvx + this.bvy * this.bvy
+  private clampSpeed(b: BallState): void {
+    const v2 = b.bvx * b.bvx + b.bvy * b.bvy
     if (v2 > MAX_SPEED * MAX_SPEED) {
       const s = MAX_SPEED / Math.sqrt(v2)
-      this.bvx *= s
-      this.bvy *= s
+      b.bvx *= s
+      b.bvy *= s
     }
   }
 
-  private collidePegs(r: number, e: number, jitter: number): void {
+  private collidePegsFor(b: BallState, rng: RNG, r: number, e: number, jitter: number): void {
     const pegs = this.layout.pegs
     const n = this.layout.pegCount
     for (let i = 0; i < n; i++) {
       const px = pegs[i * 3]
       const py = pegs[i * 3 + 1]
       const pr = pegs[i * 3 + 2]
-      const dx = this.bx - px
-      const dy = this.by - py
+      const dx = b.bx - px
+      const dy = b.by - py
       const distSq = dx * dx + dy * dy
       const isBumper = this.layout.bumperIndices.indexOf(i) >= 0
       const actualPr = isBumper ? CONFIG.bumpers.radius : pr
@@ -448,24 +550,24 @@ export class PlinkoWorld {
       const nx = dx / dist
       const ny = dy / dist
       const push = rr - dist
-      this.bx += nx * push
-      this.by += ny * push
+      b.bx += nx * push
+      b.by += ny * push
 
       const bounceRestitution = isBumper ? CONFIG.bumpers.restitution : e
-      const vn = this.bvx * nx + this.bvy * ny
+      const vn = b.bvx * nx + b.bvy * ny
       if (vn < 0) {
-        const jx = (this.rng() * 2 - 1) * jitter
-        const jy = (this.rng() * 2 - 1) * jitter
-        this.bvx -= (1 + bounceRestitution) * vn * nx
-        this.bvy -= (1 + bounceRestitution) * vn * ny
-        this.bvx += jx * Math.abs(vn)
-        this.bvy += jy * Math.abs(vn)
-        const vn2 = this.bvx * nx + this.bvy * ny
+        const jx = (rng() * 2 - 1) * jitter
+        const jy = (rng() * 2 - 1) * jitter
+        b.bvx -= (1 + bounceRestitution) * vn * nx
+        b.bvy -= (1 + bounceRestitution) * vn * ny
+        b.bvx += jx * Math.abs(vn)
+        b.bvy += jy * Math.abs(vn)
+        const vn2 = b.bvx * nx + b.bvy * ny
         const MIN_BOUNCE = isBumper ? 80 : 55
         if (vn2 < MIN_BOUNCE) {
           const add = MIN_BOUNCE - vn2
-          this.bvx += nx * add
-          this.bvy += ny * add
+          b.bvx += nx * add
+          b.bvy += ny * add
         }
       }
       if (isBumper) {
@@ -480,8 +582,8 @@ export class PlinkoWorld {
               (py - this.layout.pegFieldTop) / (this.layout.pegFieldBottom - this.layout.pegFieldTop)
             )
           )
-          const speed = Math.sqrt(this.bvx * this.bvx + this.bvy * this.bvy)
-          this.onPegHit?.(this.bx, this.by, nx, ny, depthRatio, speed)
+          const speed = Math.sqrt(b.bvx * b.bvx + b.bvy * b.bvy)
+          this.onPegHit?.(b.bx, b.by, nx, ny, depthRatio, speed)
         }
         this.pegFlash[i] = 1
       }

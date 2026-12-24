@@ -9,18 +9,21 @@ import { soundManager } from '../audio/soundManager'
 
 /**
  * GameEngine —— 原生 Web Canvas 2D 引擎粘合层：
- * 状态机 + 120Hz 固定子步物理 + 高清 DPR 渲染 + 触摸/鼠标/键盘输入 + 自适应 Resize。
+ * 状态机 + 120Hz 双球纯物理 + 高清 DPR 渲染 + 黄金钉充能喷泉 + 奇遇/翻倍钩子。
  */
 
 export interface EngineHooks {
   onSettle?: (result: SettleResult, ctx: RoundContext) => void
   onBumperReward?: (balls: number) => void
+  onBumperOverdrive?: (balls: number) => void
+  onOverload?: (mult: number) => void
+  onRoundComplete?: (lastSettle: SettleResult | null, ctx: RoundContext) => void
   getMode?: () => GameMode
 }
 
 const CHARGE_PERIOD_MS = 1600
 const SETTLE_WIN_MS = 1550
-const SETTLE_LOSE_MS = 850
+const SETTLE_LOSE_MS = 900
 const MAX_FRAME_DT_MS = 50
 
 export class GameEngine {
@@ -43,6 +46,8 @@ export class GameEngine {
   private hooks: EngineHooks
   private physW = 0
   private physH = 0
+  /** 记录刚结束的一局摘要（供 SETTLE -> IDLE 完成后判定翻倍/盲盒奇遇） */
+  private pendingComplete: { settle: SettleResult | null; wasFree: boolean; wasDouble: boolean; mode: GameMode } | null = null
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -82,11 +87,21 @@ export class GameEngine {
       this.renderer.celebrateBumper(px, py)
       soundManager.playBumper()
       this.hooks.onBumperReward?.(CONFIG.bumpers.rewardBalls)
+
+      // 黄金蘑菇钉 5 格充能满格 → 引爆「弹珠喷泉 +25 珠」
+      if (this.sm.ctx.bumperCharge >= CONFIG.bumpers.chargeTarget) {
+        this.sm.resetBumperCharge()
+        const bonus = CONFIG.bumpers.overdriveRewardBalls
+        this.renderer.celebrateOverdrive(bonus)
+        soundManager.playFever()
+        soundManager.playPayoutStream(10)
+        this.hooks.onBumperOverdrive?.(bonus)
+      }
     }
 
-    this.world.onLanded = (lane) => {
+    this.world.onLanded = (lane, companionLane) => {
       if (this.sm.phase === 'PHYSICS') {
-        this.sm.dispatch({ t: 'LANDED', lane })
+        this.sm.dispatch({ t: 'LANDED', lane, companionLane })
       }
     }
 
@@ -96,7 +111,6 @@ export class GameEngine {
     })
   }
 
-  /** 响应容器尺寸变化，保持高分屏清晰渲染而不重建物理与状态机 */
   resize(cssWidth: number, cssHeight: number): void {
     const w = Math.max(240, cssWidth)
     const h = Math.max(320, cssHeight)
@@ -140,7 +154,12 @@ export class GameEngine {
   resume(): void {
     const awayMs = this.pausedAt ? Date.now() - this.pausedAt : 0
     if (this.sm.phase === 'PHYSICS' && awayMs > 3000) {
-      this.sm.dispatch({ t: 'LANDED', lane: this.sm.ctx.targetLane })
+      this.sm.dispatch({
+        t: 'LANDED',
+        lane: this.sm.ctx.targetLane,
+        companionLane:
+          this.sm.ctx.companionTargetLane >= 0 ? this.sm.ctx.companionTargetLane : undefined
+      })
     }
     this.pausedAt = 0
     this.start()
@@ -241,24 +260,48 @@ export class GameEngine {
 
     if (phase === 'BET_WINDOW' && prev === 'ROLL_MULT') {
       soundManager.playRollTick(1.85)
+      if (ctx.overloadTriggered) {
+        this.hooks.onOverload?.(ctx.mult)
+      }
     }
 
     if (phase === 'PHYSICS') {
       soundManager.playLaunch()
       this.world.setTargetLane(ctx.targetLane)
+      this.world.setCompanionTargetLane(ctx.companionTargetLane)
       this.world.launch(this.power)
       return
     }
 
     if (phase === 'SETTLE') {
       const r = ctx.lastSettle
+      this.pendingComplete = {
+        settle: r,
+        wasFree: ctx.isFreeRound,
+        wasDouble: ctx.isDoubleRound,
+        mode: ctx.mode
+      }
       if (r && r.isWin) {
-        this.renderer.celebrate(ctx.targetLane, r.winBalls)
+        const winLane =
+          ctx.litLanes.indexOf(ctx.targetLane) >= 0
+            ? ctx.targetLane
+            : ctx.companionTargetLane >= 0
+              ? ctx.companionTargetLane
+              : ctx.targetLane
+        const customLabel = r.isDoubleRound
+          ? `翻倍成功 +${r.winBalls} 珠!`
+          : r.doubleHit
+            ? `双星暴击 +${r.winBalls} 珠!`
+            : undefined
+        this.renderer.celebrate(winLane, r.winBalls, customLabel)
         soundManager.playWin()
         if (r.winBalls > 0) {
           soundManager.playPayoutStream(Math.min(10, Math.max(3, Math.floor(r.winBalls / 5))))
         }
-        if (ctx.feverActive) soundManager.playFever()
+        if (ctx.feverActive || r.doubleHit || r.isDoubleRound) soundManager.playFever()
+      } else if (r && r.refundedBalls && r.refundedBalls > 0) {
+        this.renderer.celebrateRefund(r.refundedBalls)
+        soundManager.playCoin()
       }
       if (this.hooks.onSettle && r) this.hooks.onSettle(r, ctx)
       const dur = r && r.isWin ? SETTLE_WIN_MS : SETTLE_LOSE_MS
@@ -268,6 +311,17 @@ export class GameEngine {
 
     if (phase === 'IDLE' && prev !== 'IDLE') {
       this.world.reset()
+      if (this.pendingComplete) {
+        const snap = this.pendingComplete
+        this.pendingComplete = null
+        // 携带结算快照交由外层决定是否弹出「翻倍挑战」或「连黑盲盒奇遇」
+        this.hooks.onRoundComplete?.(snap.settle, {
+          ...ctx,
+          isFreeRound: snap.wasFree,
+          isDoubleRound: snap.wasDouble,
+          mode: snap.mode
+        })
+      }
     }
   }
 }

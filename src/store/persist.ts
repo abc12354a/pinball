@@ -2,7 +2,6 @@ import { createPlayer, type PlayerState } from './wallet'
 
 /**
  * Web localStorage 持久化：防抖落盘 + 安全版本合并。
- * 兼容 SSR / Node 测试环境（无 localStorage 时静默降级）。
  */
 
 const KEY = 'pinball:player:v1'
@@ -35,6 +34,8 @@ export function loadPlayer(): PlayerState {
     return {
       ...merged,
       cards: { ...(data.cards ?? {}) },
+      // 老存档升级：首次接入黑科技道具系统时补发体验道具
+      gadgets: data.gadgets ? { ...data.gadgets } : { ...fresh.gadgets },
       unlockedSkins: Array.isArray(data.unlockedSkins) ? data.unlockedSkins : fresh.unlockedSkins,
       activeSkin: data.activeSkin ?? fresh.activeSkin,
       dailyMissions: { ...fresh.dailyMissions, ...(data.dailyMissions ?? {}) },
@@ -53,7 +54,7 @@ export function savePlayer(p: PlayerState): void {
     try {
       getStorage()?.setItem(KEY, JSON.stringify(p))
     } catch {
-      // 存储满时静默忽略
+      // ignore
     }
   }, SAVE_DEBOUNCE_MS)
 }

@@ -1,11 +1,13 @@
-/** 游戏阶段（规格书 8(1) 状态机） */
+import type { GadgetId } from '../../config/config'
+
+/** 游戏阶段状态机 */
 export type Phase =
   | 'IDLE' // 待机/投珠
   | 'READY' // ≥5 珠，可按开始
   | 'ROLL_MULT' // 倍数滚动动画
   | 'BET_WINDOW' // 亮灯 + 加注倒计时
   | 'FIRE' // 拉杆蓄力/发射
-  | 'PHYSICS' // 钉板滚动（表现层，落点已定）
+  | 'PHYSICS' // 钉板滚动（100% 真实物理弹道）
   | 'SETTLE' // 落道判定 → 退珠/出卡结算动画
   | 'BONUS_CHECK' // 结算后的瞬时过渡
 
@@ -14,61 +16,68 @@ export type GameMode = 'ball' | 'card'
 
 export interface SettleResult {
   isWin: boolean
-  /** 中奖退珠数 = bet × mult（含本金），未中为 0 */
+  /** 中奖退珠数（含本金与连击/双星暴击；或止损返还） */
   winBalls: number
+  /** 未中奖时触发止损保险丝返还的弹珠数 */
+  refundedBalls?: number
+  /** 双球模式同时命中两盏灯触发暴击 */
+  doubleHit?: boolean
+  /** 是否为翻倍博弈决胜球结果 */
+  isDoubleRound?: boolean
+  /** 翻倍博弈中扣除/结算的本金增量标识 */
+  doubleStake?: number
   /** 出卡数 */
   cards: number
-  /** 卡片模式抽到的卡面 ID 列表 */
+  /** 抽到的卡面 ID 列表 */
   cardIds: string[]
 }
 
-/** 一局上下文（机器内当前投注/倍数/亮灯/落点等） */
+/** 一局上下文 */
 export interface RoundContext {
-  /** 本局已投注总颗数（IDLE/READY/BET_WINDOW 累计） */
   betTotal: number
-  /** 本局倍数，0 = 未 roll */
   mult: number
-  /** 本局亮灯轨道索引 */
   litLanes: number[]
-  /** 松手瞬间抽出的落点，-1 = 未抽 */
   targetLane: number
+  /** 双球模式副球目标轨道，-1 = 无副球 */
+  companionTargetLane: number
   isWin: boolean
-  /** 本局使用的模式（按开始时锁定） */
   mode: GameMode
-  /** 蓄力子状态 */
   charging: boolean
   chargeStartTs: number
-  /** 各阶段截止时间戳（ms，Date.now() 口径） */
   rollEndTs: number
   windowEndTs: number
   physicsStartTs: number
   settleStartTs: number
-  /** 最近一次结算结果 */
   lastSettle: SettleResult | null
-  /** 连击数（连续中奖） */
   comboCount: number
-  /** 狂热模式（连续 3 次中奖触发） */
   feverActive: boolean
-  /** 本局黄金钉撞击次数 */
+  /** 连续未中局数（用于触发老板暗箱免费盲盒局） */
+  lossStreak: number
+  /** 本局是否为免费盲盒奇遇局 */
+  isFreeRound: boolean
+  /** 本局是否触发了高倍电路过载加灯 */
+  overloadTriggered: boolean
+  /** 本局是否为中奖后的翻倍博弈闪电局 */
+  isDoubleRound: boolean
+  /** 翻倍博弈押注的奖金基数 */
+  doubleStake: number
+  /** 本局激活的黑科技道具列表 */
+  activeGadgets: GadgetId[]
+  /** 黄金蘑菇钉充能计数 (0..chargeTarget-1) */
+  bumperCharge: number
   bumperHits: number
-  /** 局序号（每按一次开始 +1） */
   roundSeq: number
 }
 
 export type GameEvent =
-  /** 投珠 n 颗（IDLE/READY/BET_WINDOW 有效，其余忽略） */
   | { t: 'INSERT'; n: number }
-  /** 按开始（READY）/ 跳过加注倒计时（BET_WINDOW） */
+  | { t: 'START_FREE_ROUND'; bet: number }
+  | { t: 'START_DOUBLE_ROUND'; stake: number }
+  | { t: 'APPLY_GADGET'; gadget: GadgetId }
   | { t: 'CONFIRM_BET' }
-  /** 加注窗口倒计时到点（tick 触发） */
   | { t: 'WINDOW_TIMEOUT' }
-  /** 按下拉杆开始蓄力 */
   | { t: 'CHARGE_START' }
-  /** 松手，power ∈ [0,1]；此刻抽出落点 */
   | { t: 'CHARGE_END'; power: number }
-  /** 撞击黄金弹性钉 */
   | { t: 'BUMPER_HIT'; index: number }
-  /** 母球落道（lane 必须等于 targetLane） */
-  | { t: 'LANDED'; lane: number }
-  /** 结算动画完成 */
+  | { t: 'LANDED'; lane: number; companionLane?: number }
   | { t: 'SETTLE_DONE' }
