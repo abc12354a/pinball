@@ -8,7 +8,6 @@
 export interface CardDef {
   id: string
   name: string
-  /** base=积分卡(分值) sustain=续航卡(兑弹珠) lucky/epic/legend=高价值积分卡 */
   type: 'base' | 'sustain' | 'lucky' | 'epic' | 'legend'
   points: number
   redeemBalls: number
@@ -24,10 +23,40 @@ export interface GadgetDef {
   shortName: string
   costPoints: number
   desc: string
-  /** 使用时机说明 */
   timing: string
-  /** 允许激活的阶段 */
   usablePhases: readonly ('READY' | 'BET_WINDOW' | 'FIRE')[]
+}
+
+export type MachineId = 'classic' | 'highroller' | 'collector'
+
+export interface MachineDef {
+  id: MachineId
+  code: string
+  name: string
+  tagline: string
+  desc: string
+  unlockPoints: number
+  /** 盘面顶部铭文 */
+  stencil: string
+  /** 盘面珐琅渐变配色 [topCenter, mid, edge] */
+  enamelStops: readonly [string, string, string]
+  /** 盘面外框主强调色 */
+  accentHex: string
+  /** 倍数档位与 W1 权重 */
+  multLevels: readonly number[]
+  multWeights: readonly number[]
+  /** 各倍数对应亮灯轨道 */
+  litPatternByMult: Record<number, number[]>
+  /** 黄金弹跳钉索引 */
+  bumperIndices: readonly number[]
+  /** 充能满格喷泉奖励弹珠数 */
+  overdriveRewardBalls: number
+  /** 特殊保底抽卡轨道（集卡专机 NO.09 独有） */
+  cardSlotLanes: readonly number[]
+  /** 卡片模式稀有度额外倍率 */
+  cardRarityBoost: number
+  /** 卡片模式额外抽卡加成 */
+  cardBonusDraw: number
 }
 
 export const CONFIG = {
@@ -47,14 +76,14 @@ export const CONFIG = {
     windowMs: 6000
   },
 
-  /** 倍数抽取：五档 + W1 权重表 */
+  /** 默认（NO.04 经典机）倍数抽取：五档 + W1 权重表 */
   mult: {
     levels: [2, 4, 6, 8, 10] as const,
     weights: [40, 28, 18, 9, 5],
     rollAnimMs: 1450
   },
 
-  /** 落道与亮灯 */
+  /** 落道与亮灯（NO.04 默认） */
   lanes: {
     weights: [7, 10, 8, 7, 6, 8, 8, 8, 7, 11, 16, 12],
     litPatternByMult: {
@@ -67,21 +96,111 @@ export const CONFIG = {
     powerBiasMax: 0.12
   },
 
+  /** 3 台可切换的实体机台配置 */
+  machines: [
+    {
+      id: 'classic',
+      code: 'NO.04',
+      name: '经典均衡机',
+      tagline: '2×–10× 标准节奏 · 均衡耐玩',
+      desc: '最经典的立式弹珠礼品机配比：五档倍数平滑过渡、2 颗红白金弹跳钉，适合日常稳扎稳打。',
+      unlockPoints: 0,
+      stencil: 'TOKYO MECHANICAL · SERIES 04',
+      enamelStops: ['#1f3a66', '#132544', '#0a1428'],
+      accentHex: '#e8492a',
+      multLevels: [2, 4, 6, 8, 10],
+      multWeights: [40, 28, 18, 9, 5],
+      litPatternByMult: {
+        2: [2, 4, 7, 10],
+        4: [3, 6, 9],
+        6: [4, 9],
+        8: [1],
+        10: [8]
+      },
+      bumperIndices: [40, 42],
+      overdriveRewardBalls: 25,
+      cardSlotLanes: [],
+      cardRarityBoost: 1,
+      cardBonusDraw: 0
+    },
+    {
+      id: 'highroller',
+      code: 'NO.07',
+      name: '狂暴高倍机',
+      tagline: '4×–20× 高波冲刺 · 四星弹跳钉',
+      desc: '专攻心跳高倍！起步 4× 最高 20×，盘面升级为 4 颗菱形黄金弹跳钉，高频送珠且充能喷泉直飙 +35 珠！',
+      unlockPoints: 45,
+      stencil: 'HIGH ROLLER · SERIES 07',
+      enamelStops: ['#591d2e', '#36111c', '#1c080f'],
+      accentHex: '#ff9524',
+      multLevels: [4, 8, 12, 16, 20],
+      multWeights: [38, 28, 18, 10, 6],
+      litPatternByMult: {
+        4: [2, 5, 9],
+        8: [3, 8],
+        12: [5],
+        16: [1],
+        20: [8]
+      },
+      bumperIndices: [24, 28, 40, 42],
+      overdriveRewardBalls: 35,
+      cardSlotLanes: [],
+      cardRarityBoost: 1.15,
+      cardBonusDraw: 0
+    },
+    {
+      id: 'collector',
+      code: 'NO.09',
+      name: '集卡专机',
+      tagline: '双翡翠抽卡槽 · 稀有卡 ×1.35',
+      desc: '刷卡赚积分神器！1 号与 12 号轨道内置翡翠抽卡槽，弹珠模式落入未中灯也保底送 1 卡 +3 分；卡片模式每次多抽 1 张且稀有概率提升！',
+      unlockPoints: 35,
+      stencil: 'COLLECTOR EDITION · SERIES 09',
+      enamelStops: ['#164a3e', '#0d2e27', '#061915'],
+      accentHex: '#24b88a',
+      multLevels: [2, 4, 6, 8, 10],
+      multWeights: [42, 28, 16, 9, 5],
+      litPatternByMult: {
+        2: [2, 4, 7, 10],
+        4: [3, 6, 9],
+        6: [4, 9],
+        8: [1],
+        10: [8]
+      },
+      bumperIndices: [40, 42],
+      overdriveRewardBalls: 25,
+      cardSlotLanes: [0, 11],
+      cardRarityBoost: 1.35,
+      cardBonusDraw: 1
+    }
+  ] as readonly MachineDef[],
+
+  /** 盘面动态机关：顶部滑动奖励门（Bonus Gate） */
+  bonusGate: {
+    /** 门宽（逻辑像素） */
+    width: 56,
+    /** 巡航角速度（rad/s） */
+    speedRad: 1.45,
+    /** 弹珠模式穿过奖励门追加倍数 */
+    multBonus: 2,
+    /** 卡片模式穿过奖励门追加赠卡数 */
+    cardBonus: 1
+  },
+
   /** 出卡与积分算法参数 */
   card: {
     perCard: 30,
     maxCardsPerRound: 5,
     cardModeRateBoost: 3,
     cardModeMaxDraw: 4,
-    /** 弹珠模式命中基础积分：floor(winBalls / ballWinDivisor)，至少 1 分 */
     ballWinPointsDivisor: 15,
-    /** 卡片模式命中基础积分：floor((bet * mult) / cardWinDivisor)，至少 1 分 */
     cardWinPointsDivisor: 20,
-    /** 付费局未中奖参与保底积分：max(1, floor(bet / missDivisor)) */
-    missLoyaltyDivisor: 10
+    missLoyaltyDivisor: 10,
+    /** NO.09 集卡专机落入翡翠抽卡槽的保底积分 */
+    collectorSlotBonusPoints: 3
   },
 
-  /** 卡池（提升常规卡面值，单张期望 ≈ 5.05 积分） */
+  /** 卡池（单张期望 ≈ 5.05 积分） */
   cardPool: [
     { id: 'base', name: '铜章积分卡', type: 'base', points: 2, redeemBalls: 0, rarity: 'N', weight: 64 },
     { id: 'sustain', name: '续航补给卡', type: 'sustain', points: 1, redeemBalls: 20, rarity: 'N', weight: 12 },
@@ -90,13 +209,10 @@ export const CONFIG = {
     { id: 'legend', name: '御守锦鲤卡', type: 'legend', points: 60, redeemBalls: 0, rarity: 'SSR', weight: 3 }
   ] as CardDef[],
 
-  /** 突发奇遇：连黑免费盲盒局（3选1，免费5-50珠）+ 高倍过载加灯 */
+  /** 突发奇遇：连黑免费盲盒局 + 高倍过载加灯 */
   mystery: {
-    /** 连黑触发概率表：索引=连黑局数，第3局35%、第4局65%、第5局起100% */
     triggerChanceByLoss: [0, 0, 0, 0.35, 0.65, 1.0] as readonly number[],
-    /** 盲盒候选免费投珠档位 */
     stakePool: [5, 10, 15, 20, 30, 40, 50] as readonly number[],
-    /** 摇出 8×/10× 时小概率触发“电路过载”额外点亮 1 盏灯 */
     highMultOverloadChance: 0.25
   },
 
@@ -107,7 +223,7 @@ export const CONFIG = {
       name: '邻灯扩充器',
       shortName: '+1灯',
       costPoints: 15,
-      desc: '在当前亮灯轨旁额外点亮 1 盏目标红灯，冲 8×/10× 神器',
+      desc: '在当前亮灯轨旁额外点亮 1 盏目标红灯，冲高倍神器',
       timing: '亮灯后使用',
       usablePhases: ['BET_WINDOW', 'FIRE']
     },
@@ -116,7 +232,7 @@ export const CONFIG = {
       name: '倍数重摇器',
       shortName: '重摇',
       costPoints: 10,
-      desc: '立即重摇本局倍数，保底不低于 4×（从 4×/6×/8×/10× 抽取）',
+      desc: '立即重摇本局倍数，自动剔除最低档（保底中高倍）',
       timing: '加注窗使用',
       usablePhases: ['BET_WINDOW']
     },
@@ -149,24 +265,18 @@ export const CONFIG = {
     }
   ] as readonly GadgetDef[],
 
-  /** 道具数值参数 */
   gadgetParams: {
     luckyBiasBoost: 1.8,
     shieldRefundRate: 0.6,
     twinDoubleHitMult: 1.5
   },
 
-  /** 中奖后「翻倍博弈（Double or Nothing）」 */
   doubleChallenge: {
-    /** 单局赢得 >= 25 珠可触发翻倍挑战 */
     minWinBalls: 25,
-    /** 闪电决胜局亮 6 盏灯（间隔交替） */
     litLanes: [1, 3, 5, 6, 8, 10] as readonly number[],
-    /** 固定 50% 胜率 */
     winChance: 0.5
   },
 
-  /** 新玩家初始资产（附赠 2 个体验道具，开箱即玩） */
   wallet: {
     initialBalls: 100,
     initialPoints: 15,
@@ -177,7 +287,6 @@ export const CONFIG = {
     } as Partial<Record<GadgetId, number>>
   },
 
-  /** 物理参数 */
   physics: {
     fixedDt: 1 / 120,
     maxSubSteps: 4,
@@ -189,7 +298,6 @@ export const CONFIG = {
     guideDamp: 5.5
   },
 
-  /** 特殊机关：黄金弹性蘑菇钉 + 5 格充能弹珠喷泉 */
   bumpers: {
     restitution: 0.75,
     rewardBalls: 1,
@@ -198,13 +306,11 @@ export const CONFIG = {
     overdriveRewardBalls: 25
   },
 
-  /** 连击与狂热 (Fever) */
   combo: {
     feverThreshold: 3,
     bonusPerCombo: 0.05
   },
 
-  /** 每日任务与成就 */
   missions: [
     { id: 'daily_login', name: '每日报到', desc: '进入弹珠堂签到打卡', target: 1, rewardBalls: 30, rewardPoints: 5 },
     { id: 'daily_bet', name: '小试身手', desc: '今日累计投珠 20 颗', target: 20, rewardBalls: 25, rewardPoints: 5 },
@@ -219,14 +325,12 @@ export const CONFIG = {
     { id: 'koi_blessing', name: '锦鲤降世', desc: '抽中最高稀有度 SSR 御守锦鲤卡', target: 1, rewardBalls: 200, rewardPoints: 100 }
   ],
 
-  /** 救济金 */
   rescue: {
     minBallsTrigger: 5,
     ballsGiven: 100,
     dailyLimit: 3
   },
 
-  /** 积分商城 */
   shop: {
     skins: [
       { id: 'default', name: '镜面精钢', price: 0, color: '#e2e9f0', glow: '#7b8fa3' },
@@ -240,8 +344,11 @@ export const CONFIG = {
     ]
   },
 
-  /** 目标基础 RTP */
   targetRTP: 0.83
 } as const
+
+export function getMachineDef(id: MachineId): MachineDef {
+  return CONFIG.machines.find((m) => m.id === id) ?? CONFIG.machines[0]
+}
 
 export type GameConfig = typeof CONFIG

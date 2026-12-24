@@ -1,9 +1,16 @@
-import { CONFIG } from '../../../config/config'
+import { CONFIG, getMachineDef } from '../../../config/config'
 import { mulberry32 } from '../rng'
 import { StateMachine } from '../stateMachine'
 import { PlinkoWorld } from '../../physics/world'
 import { createBoard, laneIndexOf } from '../../render/board'
-import { applySettle, buyGadget, consumeGadget, createPlayer } from '../../../store/wallet'
+import {
+  applySettle,
+  buyGadget,
+  consumeGadget,
+  createPlayer,
+  selectMachine,
+  unlockMachine
+} from '../../../store/wallet'
 
 function makeMachine(seed = 101) {
   const clock = { t: 1000 }
@@ -177,5 +184,87 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     applySettle(p, { ...sm.ctx.lastSettle!, refundedBalls: 12 }, sm.ctx)
     expect(p.balls).toBe(beforeBalls + 12)
     expect(p.points).toBe(beforePts + 2)
+  })
+
+  it('第二期：滑动奖励门（Bonus Gate）在弹珠模式即时 +2× 倍数，在卡片模式 +1 赠卡', () => {
+    const { sm, clock } = makeMachine(77)
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    const baseMult = sm.ctx.mult
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.6 })
+    sm.dispatch({ t: 'GATE_HIT' })
+    expect(sm.ctx.gateHits).toBe(1)
+    expect(sm.ctx.mult).toBe(baseMult + CONFIG.bonusGate.multBonus)
+
+    const litLane = sm.ctx.litLanes[0]
+    sm.ctx.targetLane = litLane
+    sm.dispatch({ t: 'LANDED', lane: litLane })
+    expect(sm.ctx.lastSettle?.bonusGateTriggered).toBe(true)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(10 * (baseMult + CONFIG.bonusGate.multBonus))
+  })
+
+  it('第二期：NO.07 狂暴高倍机（4×-20× + 4颗弹跳钉）全 12 轨零瞬移纯物理', () => {
+    const def = getMachineDef('highroller')
+    const { sm } = makeMachine(21)
+    sm.dispatch({ t: 'SET_MACHINE', machineId: 'highroller' })
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    expect(def.multLevels).toContain(sm.ctx.mult)
+    expect(sm.ctx.mult).toBeGreaterThanOrEqual(4)
+
+    // 4 颗弹跳钉布局下全部 12 轨零跨洞瞬移
+    const layout = createBoard(560, def.bumperIndices)
+    expect(layout.bumperIndices.length).toBe(4)
+    const world = new PlinkoWorld(layout)
+    for (let lane = 0; lane < 12; lane++) {
+      world.setTargetLane(lane)
+      world.launch(0.55)
+      let entered = -1
+      let switched = false
+      let s = 0
+      while ((world.state === 'flying' || world.state === 'sinking') && s < 3000) {
+        world.step(1 / 120)
+        if (world.by >= layout.lanes.top) {
+          const cur = laneIndexOf(layout, world.bx)
+          if (entered === -1) entered = cur
+          else if (cur !== entered) switched = true
+        }
+        s++
+      }
+      expect(switched).toBe(false)
+      expect(entered).toBe(lane)
+      expect(world.landedLane).toBe(lane)
+    }
+  })
+
+  it('第二期：NO.09 集卡专机翡翠抽卡槽（0/11号轨）未中红灯保底送 1 卡 + 3 分 & 钱包解锁机台', () => {
+    const p = createPlayer()
+    p.points = 40
+    expect(unlockMachine(p, 'collector')).toBe(true)
+    expect(p.activeMachine).toBe('collector')
+    expect(p.points).toBe(5)
+    expect(selectMachine(p, 'classic')).toBe(true)
+    expect(selectMachine(p, 'collector')).toBe(true)
+
+    const { sm, clock } = makeMachine(33)
+    sm.dispatch({ t: 'SET_MACHINE', machineId: 'collector' })
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.5 })
+    // 轨道 0 在经典/集卡亮灯表中为熄灯，但在 NO.09 为翡翠抽卡槽
+    sm.ctx.litLanes = [4, 7]
+    sm.ctx.targetLane = 0
+    sm.dispatch({ t: 'LANDED', lane: 0 })
+    expect(sm.ctx.lastSettle?.isWin).toBe(false)
+    expect(sm.ctx.lastSettle?.collectorSlotHit).toBe(true)
+    expect(sm.ctx.lastSettle?.cards).toBe(1)
+    expect(sm.ctx.lastSettle?.cardIds.length).toBe(1)
+    expect(sm.ctx.lastSettle?.winPoints).toBeGreaterThanOrEqual(CONFIG.card.collectorSlotBonusPoints)
   })
 })

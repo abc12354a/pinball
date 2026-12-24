@@ -1,7 +1,8 @@
-import { CONFIG, type GadgetId } from '../../config/config'
+import { CONFIG, getMachineDef, type GadgetId, type MachineDef, type MachineId } from '../../config/config'
 import {
   computeSettle,
   drawCard,
+  drawCardForMult,
   drawMysteryStakes,
   litLanesOf,
   pickAdjacentUnlitLane,
@@ -16,11 +17,10 @@ import type { GameEvent, GameMode, Phase, RoundContext, SettleResult } from './t
  * 一局状态机：
  * IDLE → READY → ROLL_MULT → BET_WINDOW → FIRE → PHYSICS → SETTLE → BONUS_CHECK → IDLE
  *
- * 扩展支持：
- * - 老板暗箱免费盲盒局（START_FREE_ROUND）
- * - 5 款积分黑科技道具（APPLY_GADGET：邻灯扩充 / 倍数重摇 / 双球齐发 / 幸运偏磁 / 止损保险丝）
- * - 中奖后翻倍博弈闪电局（START_DOUBLE_ROUND：亮 6 灯 50% 胜率）
- * - 高倍电路过载加灯 & 黄金蘑菇钉 5 格充能
+ * 完整支持：
+ * - 多机台差异化赔率与特性（NO.04 均衡 / NO.07 狂暴高倍 4×-20× / NO.09 集卡专机双翡翠槽）
+ * - 盘面顶部滑动奖励门（GATE_HIT：弹珠模式即时 +2× 倍数 / 卡片模式 +1 赠卡）
+ * - 老板暗箱免费盲盒局 / 5 款积分黑科技道具 / 翻倍博弈闪电局 / 黄金钉充能
  */
 
 export type MachineListener = (phase: Phase, ctx: RoundContext) => void
@@ -28,14 +28,16 @@ export type MachineListener = (phase: Phase, ctx: RoundContext) => void
 export interface MachineDeps {
   rng: RNG
   getMode?: () => GameMode
+  initialMachine?: MachineId
   now?: () => number
   cfg?: typeof CONFIG
 }
 
 const PHYSICS_SAFETY_MS = 8000
 
-function freshCtx(mode: GameMode): RoundContext {
+function freshCtx(mode: GameMode, machineId: MachineId): RoundContext {
   return {
+    machineId,
     betTotal: 0,
     mult: 0,
     litLanes: [],
@@ -57,6 +59,7 @@ function freshCtx(mode: GameMode): RoundContext {
     overloadTriggered: false,
     isDoubleRound: false,
     doubleStake: 0,
+    gateHits: 0,
     activeGadgets: [],
     bumperCharge: 0,
     bumperHits: 0,
@@ -79,7 +82,11 @@ export class StateMachine {
     this.rng = deps.rng
     this.getMode = deps.getMode ?? (() => 'ball')
     this.now = deps.now ?? Date.now
-    this.ctx = freshCtx(this.getMode())
+    this.ctx = freshCtx(this.getMode(), deps.initialMachine ?? 'classic')
+  }
+
+  get machineDef(): MachineDef {
+    return getMachineDef(this.ctx.machineId)
   }
 
   subscribe(fn: MachineListener): () => void {
@@ -94,7 +101,6 @@ export class StateMachine {
     return this.phase === 'READY'
   }
 
-  /** 判断当前连黑次数是否触发「老板暗箱免费盲盒局」，若触发则返回 3 个候选免费筹码 */
   rollMysteryOffer(): number[] | null {
     const table = this.cfg.mystery.triggerChanceByLoss
     const idx = Math.min(this.ctx.lossStreak, table.length - 1)
@@ -106,7 +112,6 @@ export class StateMachine {
     return null
   }
 
-  /** 消费满格的蘑菇钉充能（由引擎在喷泉触发时重置为 0） */
   resetBumperCharge(): void {
     this.ctx.bumperCharge = 0
     this.notify()
@@ -117,6 +122,9 @@ export class StateMachine {
       case 'INSERT':
         this.onInsert(e.n)
         break
+      case 'SET_MACHINE':
+        this.onSetMachine(e.machineId)
+        break
       case 'START_FREE_ROUND':
         this.onStartFreeRound(e.bet)
         break
@@ -125,6 +133,9 @@ export class StateMachine {
         break
       case 'APPLY_GADGET':
         this.onApplyGadget(e.gadget)
+        break
+      case 'GATE_HIT':
+        this.onGateHit()
         break
       case 'CONFIRM_BET':
         this.onConfirmBet()
@@ -175,6 +186,12 @@ export class StateMachine {
 
   // ---------- 事件处理 ----------
 
+  private onSetMachine(machineId: MachineId): void {
+    this.requirePhase('IDLE')
+    this.ctx.machineId = machineId
+    this.notify()
+  }
+
   private onInsert(n: number): void {
     if (this.phase !== 'IDLE' && this.phase !== 'READY' && this.phase !== 'BET_WINDOW') return
     if (this.ctx.isFreeRound || this.ctx.isDoubleRound) return
@@ -213,10 +230,11 @@ export class StateMachine {
 
   private onApplyGadget(gadget: GadgetId): void {
     if (this.ctx.isDoubleRound) throw new Error('Gadget illegal in double round')
+    const m = this.machineDef
     if (gadget === 'reroll_mult') {
       this.requirePhase('BET_WINDOW')
       const hasExtraLamp = this.ctx.activeGadgets.includes('extra_lamp')
-      this.ctx.mult = rollHighMult(this.rng, this.cfg)
+      this.ctx.mult = rollHighMult(this.rng, this.cfg, m)
       this.ctx.litLanes = this.buildLitLanes(this.ctx.mult, hasExtraLamp)
       this.ctx.rollEndTs = this.now() + Math.round(this.cfg.mult.rollAnimMs * 0.72)
       this.setPhase('ROLL_MULT')
@@ -243,6 +261,16 @@ export class StateMachine {
       this.ctx.activeGadgets = [...this.ctx.activeGadgets, gadget]
       this.notify()
     }
+  }
+
+  /** 球穿过顶部滑动奖励门：弹珠模式即时 +2× 倍数，卡片模式记入 +1 赠卡 */
+  private onGateHit(): void {
+    if (this.phase !== 'PHYSICS' || this.ctx.isDoubleRound) return
+    this.ctx.gateHits++
+    if (this.ctx.mode === 'ball') {
+      this.ctx.mult += this.cfg.bonusGate.multBonus
+    }
+    this.notify()
   }
 
   private onConfirmBet(): void {
@@ -273,6 +301,7 @@ export class StateMachine {
     this.requirePhase('FIRE')
     if (!this.ctx.charging) throw new Error('CHARGE_END without CHARGE_START')
     const p = Math.max(0, Math.min(1, power))
+    const m = this.machineDef
 
     if (this.ctx.isDoubleRound) {
       this.ctx.targetLane = pickLane(
@@ -282,7 +311,8 @@ export class StateMachine {
           power: p,
           mode: 'ball',
           litLanesOverride: this.ctx.litLanes,
-          fixedWinChance: this.cfg.doubleChallenge.winChance
+          fixedWinChance: this.cfg.doubleChallenge.winChance,
+          machine: m
         },
         this.cfg
       )
@@ -295,7 +325,8 @@ export class StateMachine {
         power: p,
         mode: this.ctx.mode,
         litLanesOverride: this.ctx.litLanes,
-        hitRateBoost: hasLucky ? this.cfg.gadgetParams.luckyBiasBoost : 1
+        hitRateBoost: hasLucky ? this.cfg.gadgetParams.luckyBiasBoost : 1,
+        machine: m
       }
       this.ctx.targetLane = pickLane(this.rng, opts, this.cfg)
       this.ctx.companionTargetLane = hasTwin
@@ -324,10 +355,14 @@ export class StateMachine {
       throw new Error(`LANDED companionLane ${companionLane} !== target ${compTarget}`)
     }
 
-    // 1. 翻倍博弈闪电局独立结算
+    const m = this.machineDef
+
+    // 1. 翻倍博弈闪电局
     if (this.ctx.isDoubleRound) {
       const win = this.ctx.litLanes.indexOf(lane) >= 0
-      const winPoints = win ? Math.max(2, Math.floor(this.ctx.doubleStake / this.cfg.card.ballWinPointsDivisor)) : 0
+      const winPoints = win
+        ? Math.max(2, Math.floor(this.ctx.doubleStake / this.cfg.card.ballWinPointsDivisor))
+        : 0
       const settle: SettleResult = {
         isWin: win,
         winBalls: win ? this.ctx.doubleStake * 2 : 0,
@@ -345,7 +380,7 @@ export class StateMachine {
       return
     }
 
-    // 2. 常规 / 免费盲盒 / 双球局结算
+    // 2. 常规 / 免费盲盒 / 双球局
     const primaryWin = this.ctx.litLanes.indexOf(lane) >= 0
     const compWin = compTarget >= 0 && this.ctx.litLanes.indexOf(compTarget) >= 0
     const anyWin = primaryWin || compWin
@@ -360,9 +395,24 @@ export class StateMachine {
           winningLane,
           this.ctx.mode,
           this.cfg,
-          this.ctx.litLanes
+          this.ctx.litLanes,
+          m
         )
       : { isWin: false, winBalls: 0, winPoints: 0, totalPoints: 0, cards: 0, cardIds: [] }
+
+    if (this.ctx.gateHits > 0) {
+      settle.bonusGateTriggered = true
+      // 卡片模式穿过滑动奖励门：无论是否中灯都额外获赠图鉴卡
+      if (this.ctx.mode === 'card') {
+        const bonusCards = this.ctx.gateHits * this.cfg.bonusGate.cardBonus
+        for (let i = 0; i < bonusCards; i++) {
+          const card = drawCardForMult(this.rng, this.ctx.mult, this.cfg.cardPool, m.cardRarityBoost)
+          settle.cards++
+          settle.cardIds.push(card.id)
+          settle.totalPoints = (settle.totalPoints ?? 0) + card.points
+        }
+      }
+    }
 
     this.ctx.isWin = settle.isWin
     if (settle.isWin) {
@@ -372,10 +422,11 @@ export class StateMachine {
         this.ctx.feverActive = true
       }
       if (this.ctx.comboCount > 1 && settle.winBalls > 0) {
-        const bonus = Math.floor(settle.winBalls * (this.ctx.comboCount - 1) * this.cfg.combo.bonusPerCombo)
+        const bonus = Math.floor(
+          settle.winBalls * (this.ctx.comboCount - 1) * this.cfg.combo.bonusPerCombo
+        )
         settle.winBalls += bonus
       }
-      // 双球同时命中：1.5× 双星暴击或额外赠卡
       if (doubleHit) {
         settle.doubleHit = true
         if (this.ctx.mode === 'card') {
@@ -392,14 +443,25 @@ export class StateMachine {
       this.ctx.feverActive = false
       if (!this.ctx.isFreeRound) {
         this.ctx.lossStreak++
-        // 付费局未中奖：按投珠数发放保底参与积分（每 10 珠 +1 分，至少 +1 分）
         if (this.ctx.betTotal > 0) {
           const loyalty = Math.max(1, Math.floor(this.ctx.betTotal / this.cfg.card.missLoyaltyDivisor))
-          settle.winPoints = loyalty
-          settle.totalPoints = loyalty
+          settle.winPoints = (settle.winPoints ?? 0) + loyalty
+          settle.totalPoints = (settle.totalPoints ?? 0) + loyalty
         }
       }
-      // 止损保险丝：未命中返还 60% 本金
+      // NO.09 集卡专机特权：落入翡翠抽卡槽（1/12 号轨）即便未中红灯也保底送 1 卡 + 3 积分！
+      const hitCollectorSlot =
+        m.cardSlotLanes.indexOf(lane) >= 0 ||
+        (compTarget >= 0 && m.cardSlotLanes.indexOf(compTarget) >= 0)
+      if (hitCollectorSlot) {
+        const slotCard = drawCardForMult(this.rng, this.ctx.mult, this.cfg.cardPool, m.cardRarityBoost)
+        settle.collectorSlotHit = true
+        settle.cards++
+        settle.cardIds.push(slotCard.id)
+        const bonusPts = this.cfg.card.collectorSlotBonusPoints
+        settle.winPoints = (settle.winPoints ?? 0) + bonusPts
+        settle.totalPoints = (settle.totalPoints ?? 0) + bonusPts + slotCard.points
+      }
       if (this.ctx.activeGadgets.includes('shield') && !this.ctx.isFreeRound) {
         settle.refundedBalls = Math.max(
           1,
@@ -413,10 +475,8 @@ export class StateMachine {
     this.setPhase('SETTLE')
   }
 
-  // ---------- 阶段进入 ----------
-
   private buildLitLanes(mult: number, includeExtraLamp = false): number[] {
-    const lit = [...litLanesOf(mult, this.cfg)]
+    const lit = [...litLanesOf(mult, this.cfg, this.machineDef)]
     if (this.ctx.feverActive && lit.length > 0) {
       const next = pickAdjacentUnlitLane(lit, this.cfg.board.laneCount)
       if (next >= 0) lit.push(next)
@@ -430,12 +490,13 @@ export class StateMachine {
   }
 
   private enterRollMult(animMs: number): void {
-    this.ctx.mult = rollMult(this.rng, this.cfg)
+    const m = this.machineDef
+    this.ctx.mult = rollMult(this.rng, this.cfg, m)
     this.ctx.overloadTriggered = false
     const lit = this.buildLitLanes(this.ctx.mult, false)
-    // 突发小惊喜：摇出 8×/10× 单灯档位时有概率触发电路过载多亮 1 灯
+    // 高倍单灯档位小概率触发电路过载多亮 1 灯
     if (
-      this.ctx.mult >= 8 &&
+      lit.length === 1 &&
       !this.ctx.feverActive &&
       this.rng() < this.cfg.mystery.highMultOverloadChance
     ) {
@@ -478,6 +539,7 @@ export class StateMachine {
     this.ctx.overloadTriggered = false
     this.ctx.isDoubleRound = false
     this.ctx.doubleStake = 0
+    this.ctx.gateHits = 0
     this.ctx.activeGadgets = []
     this.ctx.bumperHits = 0
   }

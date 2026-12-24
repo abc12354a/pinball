@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CONFIG } from '../../config/config'
+import { getMachineDef } from '../../config/config'
 import type { GameStore } from '../../store/gameStore'
 import { soundManager } from '../../audio/soundManager'
 import { SlidersIcon } from '../Icons'
@@ -23,6 +23,7 @@ export default function SettingsModal({
   const [activeTab, setActiveTab] = useState('guide')
   const [hapticsOn, setHapticsOn] = useState(soundManager.isHapticsEnabled())
   const [confirmReset, setConfirmReset] = useState(false)
+  const machine = getMachineDef(store.player.activeMachine)
 
   const toggleHaptics = () => {
     const next = !hapticsOn
@@ -60,16 +61,18 @@ export default function SettingsModal({
       {activeTab === 'guide' && (
         <div className="list-stack">
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">1. 投珠、摇倍与亮灯轨道</div>
+            <div className="row-title">
+              1. 当前机台赔率表（{machine.code} · {machine.name}）
+            </div>
             <div className="row-sub">
-              单局 5 颗起投、上限 50 颗。点击【开始摇倍】后机械翻页鼓摇出 2×～10× 倍数并点亮对应数量的目标红灯；亮灯后的 6 秒加注窗口内可继续加注，也可直接拉杆发射。
+              单局 5 颗起投、上限 50 颗。点击顶栏左上角机台徽章可切换 NO.04 均衡机 / NO.07 狂暴高倍机（最高 20× + 4 颗弹跳钉）/ NO.09 集卡专机（双翡翠抽卡槽）！
             </div>
             <div className="paytable-row">
-              {CONFIG.mult.levels.map((m) => (
+              {machine.multLevels.map((m) => (
                 <div key={m} className="paytable-cell">
                   <span className="paytable-mult">{m}×</span>
                   <span className="paytable-lamps">
-                    亮 {CONFIG.lanes.litPatternByMult[m]?.length ?? 1} 灯
+                    亮 {machine.litPatternByMult[m]?.length ?? 1} 灯
                   </span>
                 </div>
               ))}
@@ -77,9 +80,9 @@ export default function SettingsModal({
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">2. 黄金蘑菇钉充能与 FEVER 连击</div>
+            <div className="row-title">2. 顶部滑动奖励门（Bonus Gate）& 充能喷泉</div>
             <div className="row-sub">
-              盘面中段设有 2 颗红白金 Pop Bumper 弹跳钉，每次撞击送 +1 弹珠并点亮顶部 1 格充能灯；攒满 5 格立即触发【充能喷泉 +25 弹珠】！连续 3 胜触发【FEVER 狂热】，下局自动多亮 1 盏灯。
+              钉阵上方有一道持续巡航的发光黄铜奖励门，看准时机发射让母球穿过即可在弹珠模式即时追加 +2× 倍数（卡片模式白送 +1 赠卡）！撞击红白金弹跳钉 5 次引爆【充能喷泉 +{machine.overdriveRewardBalls} 珠】。
             </div>
           </div>
 
@@ -93,7 +96,7 @@ export default function SettingsModal({
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
             <div className="row-title">4. 积分获取规则与积分黑市</div>
             <div className="row-sub">
-              弹珠模式命中按退珠数直接送基础积分（每 15 珠 +1 分，至少 +1 分），且退珠每满 30 颗必抽 1 张实卡叠加卡面分；卡片模式抽卡数随投注档位梯度提升（1–4 张），高倍（6×–10×）大幅提升稀有卡概率；付费局未中也有参与保底积分（每 10 珠 +1 分）。积分可在【卡册 → 积分黑市】兑换 5 款黑科技道具与外观！
+              弹珠模式命中按退珠数直接送基础积分（每 15 珠 +1 分，至少 +1 分），且退珠每满 30 颗必抽 1 张实卡叠加卡面分；卡片模式抽卡数随投注档位梯度提升（1–4 张），高倍大幅提升稀有卡概率；付费局未中也有参与保底积分（每 10 珠 +1 分）。积分可在【卡册 → 积分黑市】兑换 5 款黑科技道具与解锁新机台！
             </div>
           </div>
         </div>

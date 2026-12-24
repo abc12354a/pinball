@@ -1,4 +1,4 @@
-import { CONFIG } from '../config/config'
+import { CONFIG, getMachineDef, type MachineId } from '../config/config'
 import { StateMachine } from './core/stateMachine'
 import { createRng } from './core/rng'
 import type { GameMode, Phase, RoundContext, SettleResult } from './core/types'
@@ -9,7 +9,7 @@ import { soundManager } from '../audio/soundManager'
 
 /**
  * GameEngine —— 原生 Web Canvas 2D 引擎粘合层：
- * 状态机 + 120Hz 双球纯物理 + 高清 DPR 渲染 + 黄金钉充能喷泉 + 奇遇/翻倍钩子。
+ * 状态机 + 120Hz 双球纯物理 + 顶部滑动奖励门（Bonus Gate）+ 多机台热切换 + 充能喷泉。
  */
 
 export interface EngineHooks {
@@ -17,8 +17,10 @@ export interface EngineHooks {
   onBumperReward?: (balls: number) => void
   onBumperOverdrive?: (balls: number) => void
   onOverload?: (mult: number) => void
+  onGateHit?: (mode: GameMode) => void
   onRoundComplete?: (lastSettle: SettleResult | null, ctx: RoundContext) => void
   getMode?: () => GameMode
+  initialMachine?: MachineId
 }
 
 const CHARGE_PERIOD_MS = 1600
@@ -28,9 +30,9 @@ const MAX_FRAME_DT_MS = 50
 
 export class GameEngine {
   readonly sm: StateMachine
-  readonly world: PlinkoWorld
-  readonly renderer: Renderer
-  readonly layout: BoardLayout
+  world: PlinkoWorld
+  renderer: Renderer
+  layout: BoardLayout
 
   private canvas: HTMLCanvasElement
   private ctx2d: CanvasRenderingContext2D
@@ -44,10 +46,21 @@ export class GameEngine {
   private prevPhase: Phase = 'IDLE'
   private pausedAt = 0
   private hooks: EngineHooks
+  private cssW = 375
+  private cssH = 560
   private physW = 0
   private physH = 0
-  /** 记录刚结束的一局摘要（供 SETTLE -> IDLE 完成后判定翻倍/盲盒奇遇） */
-  private pendingComplete: { settle: SettleResult | null; wasFree: boolean; wasDouble: boolean; mode: GameMode } | null = null
+  /** 顶部滑动奖励门巡航相位 & 本局单球/副球触发标记 */
+  private gatePhase = 0
+  private gateX = 187.5
+  private primaryGateChecked = false
+  private companionGateChecked = false
+  private pendingComplete: {
+    settle: SettleResult | null
+    wasFree: boolean
+    wasDouble: boolean
+    mode: GameMode
+  } | null = null
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -62,17 +75,31 @@ export class GameEngine {
     this.canvas = canvas
     this.ctx2d = ctx2d
     this.hooks = hooks
+    this.cssW = Math.max(240, cssWidth)
+    this.cssH = Math.max(320, cssHeight)
 
-    const safeW = Math.max(240, cssWidth)
-    const safeH = Math.max(320, cssHeight)
-    const targetH = Math.round((CONFIG.board.width * safeH) / safeW)
-    this.layout = createBoard(targetH)
+    const initialMachine = hooks.initialMachine ?? 'classic'
+    const machineDef = getMachineDef(initialMachine)
+    const targetH = Math.round((CONFIG.board.width * this.cssH) / this.cssW)
+    this.layout = createBoard(targetH, machineDef.bumperIndices)
     this.world = new PlinkoWorld(this.layout)
-    this.sm = new StateMachine({ rng: this.rng, getMode: hooks.getMode })
+    this.sm = new StateMachine({
+      rng: this.rng,
+      getMode: hooks.getMode,
+      initialMachine
+    })
     this.renderer = new Renderer(ctx2d, this.layout, this.world, this.sm)
 
-    this.resize(safeW, safeH)
+    this.resize(this.cssW, this.cssH)
+    this.bindWorldHooks()
 
+    this.renderer.onFeederArrive = () => soundManager.playRollTick(1.18)
+    this.sm.subscribe((phase, ctx) => {
+      this.onPhaseChange(phase, ctx)
+    })
+  }
+
+  private bindWorldHooks(): void {
     this.world.onPegHit = (x, y, nx, ny, depthRatio, speed) => {
       const impactTrauma = Math.min(0.32, 0.07 + speed * 0.00028)
       this.renderer.shake.addTrauma(impactTrauma)
@@ -88,10 +115,9 @@ export class GameEngine {
       soundManager.playBumper()
       this.hooks.onBumperReward?.(CONFIG.bumpers.rewardBalls)
 
-      // 黄金蘑菇钉 5 格充能满格 → 引爆「弹珠喷泉 +25 珠」
       if (this.sm.ctx.bumperCharge >= CONFIG.bumpers.chargeTarget) {
         this.sm.resetBumperCharge()
-        const bonus = CONFIG.bumpers.overdriveRewardBalls
+        const bonus = this.sm.machineDef.overdriveRewardBalls
         this.renderer.celebrateOverdrive(bonus)
         soundManager.playFever()
         soundManager.playPayoutStream(10)
@@ -104,25 +130,33 @@ export class GameEngine {
         this.sm.dispatch({ t: 'LANDED', lane, companionLane })
       }
     }
+  }
 
-    this.renderer.onFeederArrive = () => soundManager.playRollTick(1.18)
-    this.sm.subscribe((phase, ctx) => {
-      this.onPhaseChange(phase, ctx)
-    })
+  /** 热切换机台（重建对应弹跳钉布局与物理世界，保留状态机与当前皮肤） */
+  applyMachineLayout(machineId: MachineId): void {
+    const def = getMachineDef(machineId)
+    const targetH = Math.round((CONFIG.board.width * this.cssH) / this.cssW)
+    const skin = this.renderer.ballSkin
+    this.layout = createBoard(targetH, def.bumperIndices)
+    this.world = new PlinkoWorld(this.layout)
+    this.bindWorldHooks()
+    this.renderer.rebind(this.layout, this.world)
+    this.renderer.ballSkin = skin
+    this.resize(this.cssW, this.cssH)
   }
 
   resize(cssWidth: number, cssHeight: number): void {
-    const w = Math.max(240, cssWidth)
-    const h = Math.max(320, cssHeight)
+    this.cssW = Math.max(240, cssWidth)
+    this.cssH = Math.max(320, cssHeight)
     const dpr = Math.min(window.devicePixelRatio || 2, 3)
-    this.canvas.width = Math.round(w * dpr)
-    this.canvas.height = Math.round(h * dpr)
+    this.canvas.width = Math.round(this.cssW * dpr)
+    this.canvas.height = Math.round(this.cssH * dpr)
     this.physW = this.canvas.width
     this.physH = this.canvas.height
 
-    const scale = Math.min(w / this.layout.width, h / this.layout.height)
-    const ox = (w - this.layout.width * scale) / 2
-    const oy = (h - this.layout.height * scale) / 2
+    const scale = Math.min(this.cssW / this.layout.width, this.cssH / this.layout.height)
+    const ox = (this.cssW - this.layout.width * scale) / 2
+    const oy = (this.cssH - this.layout.height * scale) / 2
     this.ctx2d.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy)
   }
 
@@ -215,8 +249,61 @@ export class GameEngine {
     return Math.max(0, Math.min(1, ph <= 1 ? ph : 2 - ph))
   }
 
+  /** 推进顶部滑动奖励门并检测主球/副球是否穿越门框 */
+  private updateBonusGate(dtSec: number): void {
+    const L = this.layout
+    const halfGate = CONFIG.bonusGate.width / 2
+    const minX = L.lanes.left + L.lanes.width + halfGate + 10
+    const maxX = L.lanes.left + L.lanes.width * (L.lanes.count - 1) - halfGate - 10
+    const midX = (minX + maxX) * 0.5
+    const amp = (maxX - minX) * 0.5
+
+    this.gatePhase += CONFIG.bonusGate.speedRad * dtSec
+    this.gateX = midX + Math.sin(this.gatePhase) * amp
+    this.renderer.gateX = this.gateX
+
+    if (this.sm.phase !== 'PHYSICS' || this.sm.ctx.isDoubleRound) return
+
+    const hitSpan = halfGate + L.ballRadius * 0.4
+    // 主球过门判定（一次下落最多触发一次）
+    if (!this.primaryGateChecked && this.world.state === 'flying' && this.world.by >= L.gateY) {
+      this.primaryGateChecked = true
+      if (Math.abs(this.world.bx - this.gateX) <= hitSpan) {
+        this.triggerGateReward()
+      }
+    }
+    // 副球过门判定
+    const comp = this.world.companion
+    if (
+      !this.companionGateChecked &&
+      comp &&
+      comp.delay <= 0 &&
+      comp.state === 'flying' &&
+      comp.by >= L.gateY
+    ) {
+      this.companionGateChecked = true
+      if (Math.abs(comp.bx - this.gateX) <= hitSpan) {
+        this.triggerGateReward()
+      }
+    }
+  }
+
+  private triggerGateReward(): void {
+    this.sm.dispatch({ t: 'GATE_HIT' })
+    const mode = this.sm.ctx.mode
+    const label =
+      mode === 'card'
+        ? `奖励门 +${CONFIG.bonusGate.cardBonus} 赠卡!`
+        : `奖励门 +${CONFIG.bonusGate.multBonus}×!`
+    this.renderer.celebrateGate(this.gateX, this.layout.gateY, label)
+    soundManager.playBumper()
+    soundManager.playCoin()
+    this.hooks.onGateHit?.(mode)
+  }
+
   private frame(dtMs: number): void {
     const now = Date.now()
+    const dtSec = dtMs / 1000
     this.sm.tick(now)
 
     if (this.sm.phase === 'ROLL_MULT') {
@@ -241,10 +328,12 @@ export class GameEngine {
       steps++
     }
 
+    this.updateBonusGate(dtSec)
+
     if (this.sm.ctx.charging) {
       this.renderer.chargePower = this.chargePowerNow()
     }
-    this.renderer.step(dtMs / 1000)
+    this.renderer.step(dtSec)
     this.renderer.draw(this.physW, this.physH)
   }
 
@@ -267,6 +356,8 @@ export class GameEngine {
 
     if (phase === 'PHYSICS') {
       soundManager.playLaunch()
+      this.primaryGateChecked = false
+      this.companionGateChecked = false
       this.world.setTargetLane(ctx.targetLane)
       this.world.setCompanionTargetLane(ctx.companionTargetLane)
       this.world.launch(this.power)
@@ -299,6 +390,9 @@ export class GameEngine {
           soundManager.playPayoutStream(Math.min(10, Math.max(3, Math.floor(r.winBalls / 5))))
         }
         if (ctx.feverActive || r.doubleHit || r.isDoubleRound) soundManager.playFever()
+      } else if (r && r.collectorSlotHit) {
+        this.renderer.celebrateCollectorSlot(ctx.targetLane)
+        soundManager.playCardFlip()
       } else if (r && r.refundedBalls && r.refundedBalls > 0) {
         this.renderer.celebrateRefund(r.refundedBalls)
         soundManager.playCoin()
@@ -314,7 +408,6 @@ export class GameEngine {
       if (this.pendingComplete) {
         const snap = this.pendingComplete
         this.pendingComplete = null
-        // 携带结算快照交由外层决定是否弹出「翻倍挑战」或「连黑盲盒奇遇」
         this.hooks.onRoundComplete?.(snap.settle, {
           ...ctx,
           isFreeRound: snap.wasFree,

@@ -1,4 +1,4 @@
-import { CONFIG } from '../config/config'
+import { CONFIG, getMachineDef } from '../config/config'
 import type { PlayerState } from '../store/wallet'
 import {
   CardsIcon,
@@ -15,6 +15,7 @@ export interface CabinetMarqueeProps {
   player: PlayerState
   soundOn: boolean
   onToggleSound: () => void
+  onOpenMachines: () => void
   onOpenCards: () => void
   onOpenMissions: () => void
   onOpenSupply: () => void
@@ -25,6 +26,7 @@ export default function CabinetMarquee({
   player,
   soundOn,
   onToggleSound,
+  onOpenMachines,
   onOpenCards,
   onOpenMissions,
   onOpenSupply,
@@ -41,26 +43,38 @@ export default function CabinetMarquee({
     })
 
   const level = Math.max(1, Math.floor(player.stats.rounds / 5) + 1)
+  const machine = getMachineDef(player.activeMachine)
 
   return (
     <header className="marquee-bar">
       <div className="brand-cluster">
         <button
-          id="btn-pilot-profile"
+          id="btn-machine-switcher"
           type="button"
           className="brand-emblem"
-          onClick={onOpenMissions}
-          aria-label="打开机师档案与成就"
+          style={{ borderBottom: `2.5px solid ${machine.accentHex}` }}
+          onClick={onOpenMachines}
+          aria-label={`切换机台（当前 ${machine.code} ${machine.name}）`}
+          title={`切换机台（当前 ${machine.code} ${machine.name}）`}
         >
           <PinballLogoIcon size={19} />
         </button>
         <div className="brand-copy">
           <h1 className="brand-title">
             <span>弹珠堂</span>
-            <span className="brand-tag">NO.04</span>
+            <button
+              id="btn-machine-code-pill"
+              type="button"
+              className="brand-tag"
+              style={{ backgroundColor: machine.accentHex }}
+              onClick={onOpenMachines}
+              aria-label="切换机台型号"
+            >
+              {machine.code} ▾
+            </button>
           </h1>
           <span className="pilot-meta">
-            Lv.{level} · {player.title}
+            Lv.{level} · {machine.name}
           </span>
         </div>
       </div>

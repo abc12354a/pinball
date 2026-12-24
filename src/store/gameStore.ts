@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { CONFIG, type GadgetId } from '../config/config'
+import { CONFIG, type GadgetId, type MachineId } from '../config/config'
 import type { StateMachine } from '../game/core/stateMachine'
 import type { RoundContext, SettleResult } from '../game/core/types'
 import {
@@ -14,6 +14,8 @@ import {
   createPlayer,
   equipSkin,
   redeemSustain,
+  selectMachine,
+  unlockMachine,
   type PlayerState
 } from './wallet'
 import { loadPlayer, savePlayer } from './persist'
@@ -172,6 +174,28 @@ export class GameStore {
     const ok = buyBallPack(this.player, packId)
     if (ok) this.commit()
     return ok
+  }
+
+  unlockMachine(machineId: MachineId): { ok: boolean; reason?: string } {
+    if (this.sm && this.sm.phase !== 'IDLE') {
+      return { ok: false, reason: '请完成本局后再解锁切换机台' }
+    }
+    const ok = unlockMachine(this.player, machineId)
+    if (!ok) return { ok: false, reason: '积分不足或已拥有该机台' }
+    this.sm?.dispatch({ t: 'SET_MACHINE', machineId })
+    this.commit()
+    return { ok: true }
+  }
+
+  switchMachine(machineId: MachineId): { ok: boolean; reason?: string } {
+    if (this.sm && this.sm.phase !== 'IDLE') {
+      return { ok: false, reason: '请完成本局后再切换机台' }
+    }
+    const ok = selectMachine(this.player, machineId)
+    if (!ok) return { ok: false, reason: '请先使用积分解锁该机台' }
+    this.sm?.dispatch({ t: 'SET_MACHINE', machineId })
+    this.commit()
+    return { ok: true }
   }
 
   refill(n = 100): void {

@@ -1,9 +1,9 @@
-import { CONFIG, type CardDef, type GadgetId } from '../config/config'
+import { CONFIG, getMachineDef, type CardDef, type GadgetId, type MachineId } from '../config/config'
 import type { GameMode, RoundContext, SettleResult } from '../game/core/types'
 
 /**
  * 玩家钱包（纯数据，持久化由 persist.ts 承担）：
- * 弹珠余额、产出模式、卡包、积分、黑科技道具背包、任务成就与统计。
+ * 弹珠余额、产出模式、卡包、积分、黑科技道具背包、已解锁机台、任务成就与统计。
  */
 
 export interface PlayerStats {
@@ -25,8 +25,11 @@ export interface PlayerState {
   mode: GameMode
   cards: Record<string, number>
   points: number
-  /** 黑科技作弊道具背包：gadgetId -> 持有数量 */
   gadgets: Partial<Record<GadgetId, number>>
+  /** 已解锁机台列表 */
+  unlockedMachines: MachineId[]
+  /** 当前使用机台 ID */
+  activeMachine: MachineId
   unlockedSkins: string[]
   activeSkin: string
   dailyMissions: Record<string, MissionProgress>
@@ -60,6 +63,8 @@ export function createPlayer(): PlayerState {
     cards: {},
     points: CONFIG.wallet.initialPoints,
     gadgets: { ...CONFIG.wallet.initialGadgets },
+    unlockedMachines: ['classic'],
+    activeMachine: 'classic',
     unlockedSkins: ['default'],
     activeSkin: 'default',
     dailyMissions: initialMissions,
@@ -226,6 +231,22 @@ export function buyBallPack(p: PlayerState, packId: string): boolean {
   if (!def || p.points < def.costPoints) return false
   p.points -= def.costPoints
   p.balls += def.balls
+  return true
+}
+
+export function unlockMachine(p: PlayerState, machineId: MachineId): boolean {
+  const def = getMachineDef(machineId)
+  if (p.unlockedMachines.includes(machineId)) return false
+  if (p.points < def.unlockPoints) return false
+  p.points -= def.unlockPoints
+  p.unlockedMachines.push(machineId)
+  p.activeMachine = machineId
+  return true
+}
+
+export function selectMachine(p: PlayerState, machineId: MachineId): boolean {
+  if (!p.unlockedMachines.includes(machineId)) return false
+  p.activeMachine = machineId
   return true
 }
 

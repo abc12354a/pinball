@@ -36,6 +36,10 @@ export function loadPlayer(): PlayerState {
       cards: { ...(data.cards ?? {}) },
       // 老存档升级：首次接入黑科技道具系统时补发体验道具
       gadgets: data.gadgets ? { ...data.gadgets } : { ...fresh.gadgets },
+      unlockedMachines: Array.isArray(data.unlockedMachines)
+        ? data.unlockedMachines
+        : fresh.unlockedMachines,
+      activeMachine: data.activeMachine ?? fresh.activeMachine,
       unlockedSkins: Array.isArray(data.unlockedSkins) ? data.unlockedSkins : fresh.unlockedSkins,
       activeSkin: data.activeSkin ?? fresh.activeSkin,
       dailyMissions: { ...fresh.dailyMissions, ...(data.dailyMissions ?? {}) },

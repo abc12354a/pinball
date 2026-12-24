@@ -40,9 +40,14 @@ export interface BoardLayout {
   pegFieldBottom: number
   /** 特殊黄金弹性蘑菇钉索引 */
   bumperIndices: number[]
+  /** 顶部滑动奖励门（Bonus Gate）所在 Y 坐标 */
+  gateY: number
 }
 
-export function createBoard(height: number = CONFIG.board.height): BoardLayout {
+export function createBoard(
+  height: number = CONFIG.board.height,
+  bumperIndices: readonly number[] = [40, 42]
+): BoardLayout {
   const { width, laneCount } = CONFIG.board
   const h = Math.max(480, Math.min(640, Math.round(height)))
   const k = h / 560 // Y 向缩放系数（基准 560）
@@ -53,21 +58,16 @@ export function createBoard(height: number = CONFIG.board.height): BoardLayout {
   const fieldW = fieldRight - fieldLeft
   const rows = 9
   const pegR = 4
-  // 外分道壁（漏斗）位置：边缘轨道 0/11 的内侧壁（Y 向随高度等比）
   const outerDividerTop = Math.round(96 * k)
   const outerDividerBottom = Math.round(290 * k)
-  const dividerL = fieldLeft + (fieldW / laneCount) // 51.25
-  const dividerR = fieldRight - (fieldW / laneCount) // 324.75
-  // 漏斗段内钉阵必须离漏斗壁 ≥24px 通行间隙（墙-钉面 = 球径 20 + 余量 4），
-  // 否则"漏斗壁×边钉"形成 < 球径的楔形缝隙卡球（M2 实测踩坑 ×2；X 向不缩放，约束保持）
-  const funnelPegL = dividerL + pegR + 24 // 79.25
-  const funnelPegR = dividerR - pegR - 24 // 296.75
-  // 漏斗段以下的排铺满全宽（边缘留同样的 24px 间隙），把散出去的球弹回钉阵
-  const fullPegL = fieldLeft + pegR + 24 // 52
-  const fullPegR = fieldRight - pegR - 24 // 323
+  const dividerL = fieldLeft + fieldW / laneCount
+  const dividerR = fieldRight - fieldW / laneCount
+  const funnelPegL = dividerL + pegR + 24
+  const funnelPegR = dividerR - pegR - 24
+  const fullPegL = fieldLeft + pegR + 24
+  const fullPegR = fieldRight - pegR - 24
   const topY = Math.round(128 * k)
   const bottomY = Math.round(444 * k)
-  // 物理安全：h=480 时 spacingY≈33.9，对角钉距≈39 > 最小间隙 2×(10+4)=28，不卡球
   const spacingY = (bottomY - topY) / (rows - 1)
 
   const pegs: number[] = []
@@ -76,7 +76,7 @@ export function createBoard(height: number = CONFIG.board.height): BoardLayout {
     const inFunnel = y < outerDividerBottom
     const left = inFunnel ? funnelPegL : fullPegL
     const right = inFunnel ? funnelPegR : fullPegR
-    const wide = r % 2 === 0 // 8 钉 / 7 钉 交替错排
+    const wide = r % 2 === 0
     const n = wide ? 8 : 7
     const spacingX = (right - left) / (n - 1)
     for (let i = 0; i < n; i++) {
@@ -85,8 +85,9 @@ export function createBoard(height: number = CONFIG.board.height): BoardLayout {
     }
   }
 
-  const laneTop = bottomY + Math.round(36 * k) // 分道壁顶
-  const landY = laneTop + Math.round(44 * k) // 传感器线（landY ≤ h-26，下方留口袋空间）
+  const laneTop = bottomY + Math.round(36 * k)
+  const landY = laneTop + Math.round(44 * k)
+  const validBumpers = bumperIndices.filter((idx) => idx >= 0 && idx < pegs.length / 3)
 
   return {
     width,
@@ -105,13 +106,12 @@ export function createBoard(height: number = CONFIG.board.height): BoardLayout {
     },
     spawn: { x: width - 36, y: 50 },
     guideLineY: bottomY - Math.round(6 * k),
-    // 外分道壁封口段：上段把球漏斗聚向中间（否则边缘走廊直坠堆积），
-    // 下段开放让边缘轨低概率可达（"边缘难落"+ 末段引导仍可导入）
     outerDividerTop,
     outerDividerBottom,
     pegFieldTop: topY,
     pegFieldBottom: bottomY,
-    bumperIndices: [40, 42]
+    bumperIndices: validBumpers,
+    gateY: Math.round((outerDividerTop + topY) * 0.5) - 6
   }
 }
 

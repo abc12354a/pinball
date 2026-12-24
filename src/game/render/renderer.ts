@@ -26,12 +26,15 @@ export class Renderer {
   private winFlash = 0
   private winLane = -1
   private multLockFlash = 0
+  private gateFlash = 0
   private lastDrawnPhase: Phase | '' = ''
   private payoutTotal = 0
   private payoutShown = 0
   private payoutTimer = 0
   private elapsed = 0
 
+  /** 顶部滑动奖励门当前中心 X 坐标（由引擎每帧写入） */
+  gateX = 187.5
   chargePower = 0
   externalCharging = false
   ballSkin = { color: '#e2e9f0', glow: '#7b8fa3' }
@@ -53,6 +56,20 @@ export class Renderer {
     this.feederPathX = paths.x
     this.feederPathY = paths.y
     this.feederPathCum = paths.cum
+    this.gateX = layout.width * 0.5
+  }
+
+  /** 热切换机台时重新绑定新布局与物理世界 */
+  rebind(layout: BoardLayout, world: PlinkoWorld): void {
+    this.layout = layout
+    this.world = world
+    const paths = this.buildFeederPath(layout)
+    this.feederPathX = paths.x
+    this.feederPathY = paths.y
+    this.feederPathCum = paths.cum
+    this.gateX = layout.width * 0.5
+    this.winFlash = 0
+    this.gateFlash = 0
   }
 
   private buildFeederPath(L: BoardLayout) {
@@ -119,7 +136,6 @@ export class Renderer {
     this.floatingTexts.spawn(text, cx, this.layout.lanes.landY - 26, '#ffca47', 21)
   }
 
-  /** 黄金蘑菇钉 5 格充能满格：弹珠喷泉奖励 */
   celebrateOverdrive(bonusBalls: number): void {
     const L = this.layout
     this.shake.addTrauma(0.6)
@@ -129,7 +145,22 @@ export class Renderer {
     this.floatingTexts.spawn(`充能喷泉 +${bonusBalls} 珠!`, L.width / 2, L.height * 0.28, '#ffca47', 22)
   }
 
-  /** 止损保险丝返还本金提示 */
+  /** 穿过顶部滑动奖励门：鎏金电弧爆闪 */
+  celebrateGate(x: number, y: number, label: string): void {
+    this.gateFlash = 0.85
+    this.shake.addTrauma(0.24)
+    this.particles.burst(x, y, 22, ['#ffca47', '#45d4a3', '#ffffff'])
+    this.floatingTexts.spawn(label, x, y - 16, '#ffca47', 18)
+  }
+
+  /** NO.09 集卡专机：落入 1/12 号翡翠抽卡槽特效 */
+  celebrateCollectorSlot(lane: number): void {
+    const L = this.layout
+    const cx = L.lanes.left + L.lanes.width * (lane + 0.5)
+    this.particles.burst(cx, L.lanes.landY - 8, 24, ['#45d4a3', '#a7f3d0', '#ffffff'])
+    this.floatingTexts.spawn('翡翠槽 +1卡 +3分!', cx, L.lanes.landY - 24, '#67e8bd', 18)
+  }
+
   celebrateRefund(refundBalls: number): void {
     const L = this.layout
     this.particles.burst(L.width / 2, L.lanes.landY - 12, 16, ['#45d4a3', '#ffffff'])
@@ -173,6 +204,7 @@ export class Renderer {
     this.payoutHopper.step(dtSec, this.layout.height * 0.968)
     if (this.winFlash > 0) this.winFlash = Math.max(0, this.winFlash - dtSec)
     if (this.multLockFlash > 0) this.multLockFlash = Math.max(0, this.multLockFlash - dtSec)
+    if (this.gateFlash > 0) this.gateFlash = Math.max(0, this.gateFlash - dtSec)
     if (this.payoutTimer > 0) {
       this.payoutTimer = Math.max(0, this.payoutTimer - dtSec)
       const counting = Math.max(0, Math.min(1, (2.2 - this.payoutTimer) / 1.15))
@@ -198,16 +230,16 @@ export class Renderer {
   draw(physW: number, physH: number): void {
     const ctx = this.ctx
     const L = this.layout
+    const m = this.sm.machineDef
     const litLanes = this.sm.ctx.litLanes
     const isCharging = this.sm.ctx.charging || this.externalCharging
 
-    // 填满物理画布背景（皇家深靛蓝珐琅底）
+    // 按当前机台珐琅底色填满画布
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     const outer = ctx.createLinearGradient(0, 0, 0, physH)
-    outer.addColorStop(0, '#132442')
-    outer.addColorStop(0.55, '#0e1b33')
-    outer.addColorStop(1, '#091224')
+    outer.addColorStop(0, m.enamelStops[1])
+    outer.addColorStop(1, m.enamelStops[2])
     ctx.fillStyle = outer
     ctx.fillRect(0, 0, physW, physH)
     ctx.restore()
@@ -238,13 +270,15 @@ export class Renderer {
     const rolling = phase === 'ROLL_MULT'
     for (let i = 0; i < L.lanes.count; i++) {
       const isLit = !rolling && litLanes.indexOf(i) >= 0
+      const isCollectorSlot = m.cardSlotLanes.indexOf(i) >= 0
       let boost = this.winFlash > 0 && i === this.winLane ? this.winFlash : 0
       if (isLit && this.multLockFlash > 0) boost += this.multLockFlash * 0.85
-      this.drawLanePocket(i, isLit, boost)
+      this.drawLanePocket(i, isLit, isCollectorSlot, boost)
     }
 
     this.drawFunnelAndDividers()
     this.drawShooterRail()
+    if (!this.sm.ctx.isDoubleRound) this.drawBonusGate()
     this.drawPegsAndBumpers()
     this.drawSpawnPreview()
     if (rolling || this.multLockFlash > 0) this.drawMultDrum()
@@ -261,7 +295,60 @@ export class Renderer {
     ctx.restore()
   }
 
-  /** 顶部拱冠：5 格黄金蘑菇钉充能灯（满 5 格触发弹珠喷泉 +25 珠） */
+  /** 顶部滑动奖励门（Bonus Gate）：水平巡航黄铜门框 + 光带 */
+  private drawBonusGate(): void {
+    const ctx = this.ctx
+    const L = this.layout
+    const y = L.gateY
+    const half = CONFIG.bonusGate.width / 2
+    const x = this.gateX
+    const outerL = L.lanes.left + L.lanes.width + 6
+    const outerR = L.lanes.left + L.lanes.width * (L.lanes.count - 1) - 6
+    const isCardMode = this.sm.ctx.mode === 'card'
+    const flash = this.gateFlash
+
+    ctx.save()
+    // 细微滑轨线
+    ctx.strokeStyle = 'rgba(255, 245, 220, 0.14)'
+    ctx.lineWidth = 1.2
+    ctx.setLineDash([3, 4])
+    ctx.beginPath()
+    ctx.moveTo(outerL, y)
+    ctx.lineTo(outerR, y)
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // 门内发光能量带
+    const beamColor = isCardMode
+      ? `rgba(69, 212, 163, ${0.42 + flash * 0.5})`
+      : `rgba(255, 202, 71, ${0.45 + flash * 0.5})`
+    const bg = ctx.createLinearGradient(x - half, y, x + half, y)
+    bg.addColorStop(0, 'rgba(255, 255, 255, 0.15)')
+    bg.addColorStop(0.5, beamColor)
+    bg.addColorStop(1, 'rgba(255, 255, 255, 0.15)')
+    ctx.fillStyle = bg
+    ctx.fillRect(x - half, y - 3.5, CONFIG.bonusGate.width, 7)
+
+    // 门框左右黄铜卡扣立柱
+    ctx.fillStyle = flash > 0.1 ? '#ffffff' : isCardMode ? '#45d4a3' : '#ffca47'
+    ctx.beginPath()
+    ctx.roundRect(x - half - 3, y - 6, 5, 12, 2.5)
+    ctx.roundRect(x + half - 2, y - 6, 5, 12, 2.5)
+    ctx.fill()
+
+    // 门上铭牌文字
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = '800 8px "JetBrains Mono", "Noto Sans SC", monospace'
+    ctx.fillStyle = flash > 0.1 ? '#ffffff' : isCardMode ? '#a7f3d0' : '#fff4cc'
+    ctx.fillText(
+      isCardMode ? `+${CONFIG.bonusGate.cardBonus}卡` : `+${CONFIG.bonusGate.multBonus}×`,
+      x,
+      y - 10
+    )
+    ctx.restore()
+  }
+
   private drawBumperChargePips(): void {
     const ctx = this.ctx
     const L = this.layout
@@ -298,8 +385,8 @@ export class Renderer {
   private drawEnamelPlayfield(): void {
     const ctx = this.ctx
     const L = this.layout
+    const m = this.sm.machineDef
 
-    // 靛蓝宝石珐琅盘面 + 顶部柔和暖白聚光灯
     const bg = ctx.createRadialGradient(
       L.width * 0.5,
       L.height * 0.12,
@@ -309,18 +396,17 @@ export class Renderer {
       L.height * 0.86
     )
     if (this.sm.ctx.feverActive) {
-      bg.addColorStop(0, '#362619')
-      bg.addColorStop(0.42, '#1d2642')
-      bg.addColorStop(1, '#0b1428')
+      bg.addColorStop(0, '#3d2817')
+      bg.addColorStop(0.45, m.enamelStops[1])
+      bg.addColorStop(1, m.enamelStops[2])
     } else {
-      bg.addColorStop(0, '#1f3a66')
-      bg.addColorStop(0.48, '#132544')
-      bg.addColorStop(1, '#0a1428')
+      bg.addColorStop(0, m.enamelStops[0])
+      bg.addColorStop(0.48, m.enamelStops[1])
+      bg.addColorStop(1, m.enamelStops[2])
     }
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, L.width, L.height)
 
-    // FEVER 顶部琥珀呼吸光幕
     if (this.sm.ctx.feverActive) {
       const pulse = 0.18 + Math.sin(this.elapsed * 5) * 0.06
       const fg = ctx.createLinearGradient(0, 0, 0, L.height * 0.6)
@@ -330,7 +416,6 @@ export class Renderer {
       ctx.fillRect(0, 0, L.width, L.height * 0.6)
     }
 
-    // 外墙轨道双色细描边（复古日本弹珠机经典奶白/红橙细线）
     ctx.save()
     ctx.strokeStyle = 'rgba(246, 240, 224, 0.2)'
     ctx.lineWidth = 1.5
@@ -338,7 +423,7 @@ export class Renderer {
     ctx.roundRect(14, 14, L.width - 28, L.height - 24, [110, 110, 12, 12])
     ctx.stroke()
 
-    ctx.strokeStyle = 'rgba(232, 73, 42, 0.35)'
+    ctx.strokeStyle = `${m.accentHex}66`
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.roundRect(19, 19, L.width - 38, L.height - 34, [104, 104, 10, 10])
@@ -346,15 +431,14 @@ export class Renderer {
     ctx.restore()
   }
 
-  /** 复古几何盘面彩绘（经典日式街机同心圆环、发球引导箭头与铭牌） */
   private drawGeometricArtwork(): void {
     const ctx = this.ctx
     const L = this.layout
+    const m = this.sm.machineDef
     const cx = L.width * 0.5
     const cy = (L.pegFieldTop + L.pegFieldBottom) * 0.5
 
     ctx.save()
-    // 中央靶心装饰环
     ctx.strokeStyle = 'rgba(255, 244, 220, 0.08)'
     ctx.lineWidth = 1.2
     ctx.beginPath()
@@ -367,7 +451,6 @@ export class Renderer {
     ctx.arc(cx, cy, L.width * 0.19, 0, Math.PI * 2)
     ctx.stroke()
 
-    // 顶部发球拱门方向指引箭头（左向）
     ctx.strokeStyle = 'rgba(255, 202, 71, 0.35)'
     ctx.lineWidth = 1.6
     ctx.lineCap = 'round'
@@ -382,11 +465,10 @@ export class Renderer {
       ctx.stroke()
     }
 
-    // 顶冠机台印章
-    ctx.fillStyle = 'rgba(246, 240, 224, 0.24)'
+    ctx.fillStyle = 'rgba(246, 240, 224, 0.28)'
     ctx.textAlign = 'center'
     ctx.font = '700 9px "Space Grotesk", sans-serif'
-    ctx.fillText('TOKYO MECHANICAL · SERIES 04', cx, 34)
+    ctx.fillText(m.stencil, cx, 34)
     ctx.restore()
   }
 
@@ -418,8 +500,13 @@ export class Renderer {
     ctx.restore()
   }
 
-  /** 底部 12 槽背光亚克力中奖区 + 白炽红橙灯珠 */
-  private drawLanePocket(i: number, isLit: boolean, boost: number): void {
+  /** 底部 12 槽背光亚克力中奖区 + NO.09 翡翠抽卡槽 + 白炽红橙灯珠 */
+  private drawLanePocket(
+    i: number,
+    isLit: boolean,
+    isCollectorSlot: boolean,
+    boost: number
+  ): void {
     const ctx = this.ctx
     const L = this.layout
     const laneLeft = L.lanes.left + L.lanes.width * i
@@ -428,7 +515,6 @@ export class Renderer {
     const baseY = L.height * 0.968
     const slotW = L.lanes.width - 3
 
-    // 槽位底色（未亮为深蓝沉槽，点亮为透光琥珀朱红背光柱）
     if (isLit || boost > 0) {
       const pulse = isLit ? 0.08 * Math.sin(this.elapsed * 6 + i * 0.7) : 0
       const alpha = Math.min(0.85, (isLit ? 0.34 + pulse : 0) + boost * 0.42)
@@ -440,21 +526,32 @@ export class Renderer {
       ctx.beginPath()
       ctx.roundRect(laneLeft + 1.5, L.lanes.top + 1, slotW, baseY - L.lanes.top - 1, [4, 4, 2, 2])
       ctx.fill()
+    } else if (isCollectorSlot) {
+      // NO.09 翡翠抽卡槽：清透翠绿背光
+      const sg = ctx.createLinearGradient(0, L.lanes.top, 0, baseY)
+      sg.addColorStop(0, 'rgba(36, 184, 138, 0.08)')
+      sg.addColorStop(1, 'rgba(36, 184, 138, 0.32)')
+      ctx.fillStyle = sg
+      ctx.beginPath()
+      ctx.roundRect(laneLeft + 1.5, L.lanes.top + 1, slotW, baseY - L.lanes.top - 1, [4, 4, 2, 2])
+      ctx.fill()
     } else {
       ctx.fillStyle = 'rgba(7, 13, 26, 0.48)'
       ctx.fillRect(laneLeft + 1.5, L.lanes.top + 2, slotW, baseY - L.lanes.top - 2)
     }
 
-    // 轨道顶部编号牌
     ctx.save()
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = '800 8.5px "JetBrains Mono", monospace'
-    ctx.fillStyle = isLit ? '#fff9e6' : 'rgba(182, 198, 224, 0.38)'
-    ctx.fillText(String(i + 1), x, L.lanes.top + 12)
+    ctx.font = '800 8.5px "JetBrains Mono", "Noto Sans SC", monospace'
+    ctx.fillStyle = isLit
+      ? '#fff9e6'
+      : isCollectorSlot
+        ? '#67e8bd'
+        : 'rgba(182, 198, 224, 0.38)'
+    ctx.fillText(isCollectorSlot && !isLit ? '卡' : String(i + 1), x, L.lanes.top + 12)
     ctx.restore()
 
-    // 目标灯辉光
     if (isLit || boost > 0) {
       const glowR = 13 + (isLit ? 7 : 0) + boost * 14
       const alpha = Math.min(0.95, 0.46 + boost * 0.45)
@@ -468,21 +565,23 @@ export class Renderer {
       ctx.fill()
     }
 
-    // 镀铬灯座环
-    ctx.strokeStyle = isLit ? '#ffe6a3' : 'rgba(180, 198, 228, 0.28)'
+    ctx.strokeStyle = isLit
+      ? '#ffe6a3'
+      : isCollectorSlot
+        ? 'rgba(69, 212, 163, 0.7)'
+        : 'rgba(180, 198, 228, 0.28)'
     ctx.lineWidth = 1.3
     ctx.beginPath()
     ctx.arc(x, lampY, 5.8, 0, Math.PI * 2)
     ctx.stroke()
 
-    // 灯珠主体
-    ctx.fillStyle = isLit ? '#ff5938' : '#182742'
+    ctx.fillStyle = isLit ? '#ff5938' : isCollectorSlot ? '#159970' : '#182742'
     ctx.beginPath()
     ctx.arc(x, lampY, 4.6, 0, Math.PI * 2)
     ctx.fill()
 
-    if (isLit) {
-      ctx.fillStyle = '#fff9e6'
+    if (isLit || isCollectorSlot) {
+      ctx.fillStyle = isLit ? '#fff9e6' : '#a7f3d0'
       ctx.beginPath()
       ctx.arc(x - 1.2, lampY - 1.2, 2, 0, Math.PI * 2)
       ctx.fill()
@@ -727,9 +826,10 @@ export class Renderer {
     let offsetY = 0
     let scale = 1
     if (rolling) {
+      const levels = this.sm.machineDef.multLevels
       const t = Math.max(0, Math.min(1, 1 - (this.sm.ctx.rollEndTs - now) / CONFIG.mult.rollAnimMs))
       const flips = Math.floor(16 * (1 - Math.pow(1 - t, 3)))
-      value = CONFIG.mult.levels[flips % CONFIG.mult.levels.length]
+      value = levels[flips % levels.length]
       offsetY = (((t * 16) % 1) - 0.5) * 7
     } else {
       value = this.sm.ctx.mult

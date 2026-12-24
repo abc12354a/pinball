@@ -1,11 +1,10 @@
-import { CONFIG, type CardDef } from '../../config/config'
+import { CONFIG, type CardDef, type MachineDef } from '../../config/config'
 import type { GameMode, SettleResult } from './types'
 import type { RNG } from './rng'
 
 /**
  * 概率核心：纯函数，无副作用。
- * 与 scripts/simulate.ts 共用 —— 基础模式保持严格 RTP=0.83，
- * 并支持自定义亮灯集合（邻灯扩充/过载/FEVER）与临时偏磁增益（幸运偏磁贴/翻倍决胜球）。
+ * 支持多机台差异化赔率（NO.04 均衡 / NO.07 狂暴高倍 / NO.09 集卡专机）与道具增益。
  */
 
 export function weightedPick(rng: RNG, weights: readonly number[]): number {
@@ -19,38 +18,56 @@ export function weightedPick(rng: RNG, weights: readonly number[]): number {
   return weights.length - 1
 }
 
-export function rollMult(rng: RNG, cfg: typeof CONFIG = CONFIG): number {
-  return cfg.mult.levels[weightedPick(rng, cfg.mult.weights)]
+export function rollMult(
+  rng: RNG,
+  cfg: typeof CONFIG = CONFIG,
+  machine?: MachineDef
+): number {
+  const levels = machine ? machine.multLevels : cfg.mult.levels
+  const weights = machine ? machine.multWeights : cfg.mult.weights
+  return levels[weightedPick(rng, weights)]
 }
 
-/** 重摇倍数道具专用：从 >= 4× 档位按原相对权重抽取 */
-export function rollHighMult(rng: RNG, cfg: typeof CONFIG = CONFIG): number {
+/** 重摇倍数道具专用：自动剔除当前机台最低档，保底中高倍 */
+export function rollHighMult(
+  rng: RNG,
+  cfg: typeof CONFIG = CONFIG,
+  machine?: MachineDef
+): number {
+  const srcLevels = machine ? machine.multLevels : cfg.mult.levels
+  const srcWeights = machine ? machine.multWeights : cfg.mult.weights
+  const minLevel = srcLevels[0]
   const levels: number[] = []
   const weights: number[] = []
-  for (let i = 0; i < cfg.mult.levels.length; i++) {
-    if (cfg.mult.levels[i] >= 4) {
-      levels.push(cfg.mult.levels[i])
-      weights.push(cfg.mult.weights[i])
+  for (let i = 0; i < srcLevels.length; i++) {
+    if (srcLevels[i] > minLevel) {
+      levels.push(srcLevels[i])
+      weights.push(srcWeights[i])
     }
   }
   return levels[weightedPick(rng, weights)]
 }
 
-export function litLanesOf(mult: number, cfg: typeof CONFIG = CONFIG): number[] {
-  return cfg.lanes.litPatternByMult[mult] ?? []
+export function litLanesOf(
+  mult: number,
+  cfg: typeof CONFIG = CONFIG,
+  machine?: MachineDef
+): number[] {
+  const table = machine ? machine.litPatternByMult : cfg.lanes.litPatternByMult
+  return table[mult] ?? []
 }
 
 export function isWin(
   lane: number,
   mult: number,
   cfg: typeof CONFIG = CONFIG,
-  customLit?: readonly number[]
+  customLit?: readonly number[],
+  machine?: MachineDef
 ): boolean {
-  const lit = customLit ?? litLanesOf(mult, cfg)
+  const lit = customLit ?? litLanesOf(mult, cfg, machine)
   return lit.indexOf(lane) >= 0
 }
 
-/** 寻找一个贴近当前亮灯轨的未亮相邻轨道（用于 FEVER / 邻灯扩充 / 过载加灯） */
 export function pickAdjacentUnlitLane(
   lit: readonly number[],
   laneCount: number = CONFIG.board.laneCount
@@ -75,12 +92,10 @@ export interface PickLaneOpts {
   mult: number
   power: number
   mode: GameMode
-  /** 若提供，覆盖默认 W3 亮灯位（用于 FEVER / 道具加灯 / 翻倍局） */
   litLanesOverride?: readonly number[]
-  /** 额外命中率倍率（幸运偏磁贴） */
   hitRateBoost?: number
-  /** 强制固定命中率（翻倍博弈 50% 闪电局） */
   fixedWinChance?: number
+  machine?: MachineDef
 }
 
 export function pickLane(
@@ -90,7 +105,9 @@ export function pickLane(
 ): number {
   const base = cfg.lanes.weights
   const n = base.length
-  const lit = opts.litLanesOverride ? [...opts.litLanesOverride] : litLanesOf(opts.mult, cfg)
+  const lit = opts.litLanesOverride
+    ? [...opts.litLanesOverride]
+    : litLanesOf(opts.mult, cfg, opts.machine)
   const bias = cfg.lanes.powerBiasMax * (2 * opts.power - 1)
   const center = (n - 1) / 2
 
@@ -144,13 +161,15 @@ function offTotalOf(weights: number[], lit: number[]): number {
   return t
 }
 
-/** 根据倍数加权抽卡：高倍（6×/8×/10×）适度提升 R/SR/SSR 稀有度权重 */
+/** 根据倍数与机台稀有度倍率加权抽卡 */
 export function drawCardForMult(
   rng: RNG,
   mult: number,
-  pool: readonly CardDef[] = CONFIG.cardPool
+  pool: readonly CardDef[] = CONFIG.cardPool,
+  machineRarityBoost = 1
 ): CardDef {
-  const rareBoost = mult >= 10 ? 2.0 : mult >= 8 ? 1.6 : mult >= 6 ? 1.35 : 1
+  const multBoost = mult >= 10 ? 2.0 : mult >= 8 ? 1.6 : mult >= 6 ? 1.35 : 1
+  const rareBoost = multBoost * machineRarityBoost
   if (rareBoost <= 1) return drawCard(rng, pool)
   const weights = pool.map((c) => (c.rarity === 'N' ? c.weight : c.weight * rareBoost))
   return pool[weightedPick(rng, weights)]
@@ -163,22 +182,24 @@ export function computeSettle(
   lane: number,
   mode: GameMode,
   cfg: typeof CONFIG = CONFIG,
-  customLit?: readonly number[]
+  customLit?: readonly number[],
+  machine?: MachineDef
 ): SettleResult {
-  const win = isWin(lane, mult, cfg, customLit)
+  const win = isWin(lane, mult, cfg, customLit, machine)
   if (!win) {
     return { isWin: false, winBalls: 0, winPoints: 0, totalPoints: 0, cards: 0, cardIds: [] }
   }
 
+  const rarityBoost = machine?.cardRarityBoost ?? 1
+
   if (mode === 'card') {
-    // 卡片模式：出卡数随投注档位梯度成长（5-14珠:1~2张, 15-29珠:2~3张, 30-50珠:3~4张）
     const baseMin = bet >= 30 ? 3 : bet >= 15 ? 2 : 1
-    const rawCount = baseMin + (rng() < 0.5 ? 1 : 0)
-    const count = Math.min(cfg.card.cardModeMaxDraw, rawCount)
+    const rawCount = baseMin + (rng() < 0.5 ? 1 : 0) + (machine?.cardBonusDraw ?? 0)
+    const count = Math.min(cfg.card.maxCardsPerRound, rawCount)
     const cardIds: string[] = []
     let cardPts = 0
     for (let i = 0; i < count; i++) {
-      const card = drawCardForMult(rng, mult, cfg.cardPool)
+      const card = drawCardForMult(rng, mult, cfg.cardPool, rarityBoost)
       cardIds.push(card.id)
       cardPts += card.points
     }
@@ -193,13 +214,12 @@ export function computeSettle(
     }
   }
 
-  // 弹珠模式：退珠 + 基础命中积分 + 每满 30 珠真正抽出池内卡片（修复旧版只计数不发卡/不加分的问题）
   const winBalls = bet * mult
   const cards = Math.min(Math.floor(winBalls / cfg.card.perCard), cfg.card.maxCardsPerRound)
   const cardIds: string[] = []
   let cardPts = 0
   for (let i = 0; i < cards; i++) {
-    const card = drawCardForMult(rng, mult, cfg.cardPool)
+    const card = drawCardForMult(rng, mult, cfg.cardPool, rarityBoost)
     cardIds.push(card.id)
     cardPts += card.points
   }
@@ -219,7 +239,6 @@ export function drawCard(rng: RNG, pool: readonly CardDef[] = CONFIG.cardPool): 
   return pool[idx]
 }
 
-/** 抽取 3 个互不相同的盲盒免费投珠选项 */
 export function drawMysteryStakes(rng: RNG, cfg: typeof CONFIG = CONFIG): number[] {
   const pool = [...cfg.mystery.stakePool]
   const picked: number[] = []

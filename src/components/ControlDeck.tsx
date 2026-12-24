@@ -252,6 +252,11 @@ export default function ControlDeck({
                 {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
                 {lastSettle.cards > 0 ? ` · ${lastSettle.cards} 卡` : ''}
               </span>
+            ) : lastSettle.collectorSlotHit ? (
+              <span style={{ color: '#45d4a3' }}>
+                翡翠抽卡槽触发！保底获 1 卡
+                {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
+              </span>
             ) : lastSettle.refundedBalls && lastSettle.refundedBalls > 0 ? (
               <span style={{ color: '#45d4a3' }}>
                 止损返还 +{lastSettle.refundedBalls} 珠

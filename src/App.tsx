@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { CONFIG, type GadgetId } from './config/config'
+import { CONFIG, getMachineDef, type GadgetId, type MachineId } from './config/config'
 import type { GameMode } from './game/core/types'
 import { GameEngine } from './game/GameEngine'
 import { soundManager } from './audio/soundManager'
@@ -15,9 +15,10 @@ import SettingsModal from './components/modals/SettingsModal'
 import CardRevealModal from './components/modals/CardRevealModal'
 import MysteryBonusModal from './components/modals/MysteryBonusModal'
 import DoubleChallengeModal from './components/modals/DoubleChallengeModal'
+import MachineSelectModal from './components/modals/MachineSelectModal'
 import { FlameIcon, SparkleIcon } from './components/Icons'
 
-type ActiveModal = 'cards' | 'missions' | 'supply' | 'settings' | null
+type ActiveModal = 'machines' | 'cards' | 'missions' | 'supply' | 'settings' | null
 
 export default function App() {
   const storeRef = useRef<GameStore | null>(null)
@@ -54,6 +55,7 @@ export default function App() {
 
     const rect = container.getBoundingClientRect()
     const engine = new GameEngine(canvas, rect.width || 375, rect.height || 560, {
+      initialMachine: store.player.activeMachine,
       onSettle: (result, roundCtx) => {
         store.handleSettle(result, roundCtx)
         if (result.cardIds && result.cardIds.length > 0) {
@@ -70,8 +72,15 @@ export default function App() {
       onOverload: (mult) => {
         notify(`电路过载！${mult}× 高倍额外点亮 1 盏红灯`, 'success')
       },
+      onGateHit: (mode) => {
+        notify(
+          mode === 'card'
+            ? `穿过滑动奖励门！本局额外 +${CONFIG.bonusGate.cardBonus} 张赠卡`
+            : `穿过滑动奖励门！本局倍数即时 +${CONFIG.bonusGate.multBonus}×`,
+          'success'
+        )
+      },
       onRoundComplete: (lastSettle, roundCtx) => {
-        // 1. 中奖后翻倍博弈：普通/免费弹珠局赢得 >= 25 珠即可触发
         if (
           lastSettle &&
           lastSettle.isWin &&
@@ -82,8 +91,13 @@ export default function App() {
           setDoubleOffer(lastSettle.winBalls)
           return
         }
-        // 2. 连黑触发「老板暗箱免费盲盒局」
-        if (lastSettle && !lastSettle.isWin && !roundCtx.isFreeRound && !roundCtx.isDoubleRound) {
+        if (
+          lastSettle &&
+          !lastSettle.isWin &&
+          !roundCtx.isFreeRound &&
+          !roundCtx.isDoubleRound &&
+          !lastSettle.collectorSlotHit
+        ) {
           const offer = engine.sm.rollMysteryOffer()
           if (offer && offer.length === 3) {
             soundManager.playFever()
@@ -218,6 +232,10 @@ export default function App() {
     engineRef.current?.setBallSkin(color, glow)
   }, [])
 
+  const handleMachineApplied = useCallback((machineId: MachineId) => {
+    engineRef.current?.applyMachineLayout(machineId)
+  }, [])
+
   const openGadgetShop = useCallback(() => {
     setCardShopTab('gadgets')
     setActiveModal('cards')
@@ -288,6 +306,7 @@ export default function App() {
   const phase = sm?.phase ?? 'IDLE'
   const plungerActive = phase === 'FIRE' || phase === 'BET_WINDOW'
   const player = snap.player
+  const machine = getMachineDef(player.activeMachine)
 
   return (
     <div className="arcade-shell">
@@ -296,6 +315,7 @@ export default function App() {
           player={player}
           soundOn={soundOn}
           onToggleSound={handleToggleSound}
+          onOpenMachines={() => setActiveModal('machines')}
           onOpenCards={() => {
             setCardShopTab('album')
             setActiveModal('cards')
@@ -326,8 +346,11 @@ export default function App() {
               />
 
               <div className="cabinet-badge-overlay">
+                <span className="live-chip" style={{ borderColor: `${machine.accentHex}99` }}>
+                  {machine.code}
+                </span>
                 <span className={`live-chip ${player.mode === 'card' ? 'card' : ''}`}>
-                  {player.mode === 'card' ? 'CARD ×3' : 'BALL MODE'}
+                  {player.mode === 'card' ? 'CARD ×3' : 'BALL'}
                 </span>
                 {ctx?.isFreeRound && (
                   <span className="live-chip card">
@@ -383,6 +406,15 @@ export default function App() {
       </div>
 
       <ToastHost toasts={toasts} />
+
+      {activeModal === 'machines' && (
+        <MachineSelectModal
+          store={store}
+          onClose={() => setActiveModal(null)}
+          onMachineApplied={handleMachineApplied}
+          onNotify={notify}
+        />
+      )}
 
       {activeModal === 'cards' && (
         <CardShopModal
