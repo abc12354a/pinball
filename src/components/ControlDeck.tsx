@@ -238,22 +238,30 @@ export default function ControlDeck({
           ) : lastSettle ? (
             lastSettle.isDoubleRound ? (
               lastSettle.isWin ? (
-                <span>翻倍成功！实得 +{lastSettle.winBalls} 颗弹珠</span>
+                <span>
+                  翻倍成功！+{lastSettle.winBalls} 珠
+                  {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
+                </span>
               ) : (
                 <span>翻倍挑战惜败，下次再搏！</span>
               )
             ) : lastSettle.isWin ? (
               <span>
                 {lastSettle.doubleHit ? '双星暴击！' : '命中亮灯！'}
-                {lastSettle.winBalls > 0 ? ` 退珠 +${lastSettle.winBalls}` : ''}
-                {lastSettle.cards > 0 ? ` · 抽卡 ${lastSettle.cards} 张` : ''}
+                {lastSettle.winBalls > 0 ? ` +${lastSettle.winBalls} 珠` : ''}
+                {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
+                {lastSettle.cards > 0 ? ` · ${lastSettle.cards} 卡` : ''}
               </span>
             ) : lastSettle.refundedBalls && lastSettle.refundedBalls > 0 ? (
               <span style={{ color: '#45d4a3' }}>
-                止损保险丝生效！已返还 +{lastSettle.refundedBalls} 颗本金
+                止损返还 +{lastSettle.refundedBalls} 珠
+                {lastSettle.totalPoints ? ` · 参与 +${lastSettle.totalPoints} 积分` : ''}
               </span>
             ) : (
-              <span>未落入亮灯轨道，再试一局</span>
+              <span>
+                未落入亮灯轨道
+                {lastSettle.totalPoints ? ` · 参与保底 +${lastSettle.totalPoints} 积分` : '，再试一局'}
+              </span>
             )
           ) : (
             <span>纯物理真实弹道 · 零底段跳洞</span>

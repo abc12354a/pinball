@@ -67,21 +67,27 @@ export const CONFIG = {
     powerBiasMax: 0.12
   },
 
-  /** 出卡（弹珠模式）：每满 30 颗出 1 张，单局封顶 5 张 */
+  /** 出卡与积分算法参数 */
   card: {
     perCard: 30,
     maxCardsPerRound: 5,
     cardModeRateBoost: 3,
-    cardModeMaxDraw: 3
+    cardModeMaxDraw: 4,
+    /** 弹珠模式命中基础积分：floor(winBalls / ballWinDivisor)，至少 1 分 */
+    ballWinPointsDivisor: 15,
+    /** 卡片模式命中基础积分：floor((bet * mult) / cardWinDivisor)，至少 1 分 */
+    cardWinPointsDivisor: 20,
+    /** 付费局未中奖参与保底积分：max(1, floor(bet / missDivisor)) */
+    missLoyaltyDivisor: 10
   },
 
-  /** 卡池 */
+  /** 卡池（提升常规卡面值，单张期望 ≈ 5.05 积分） */
   cardPool: [
-    { id: 'base', name: '铜章积分卡', type: 'base', points: 1, redeemBalls: 0, rarity: 'N', weight: 70 },
-    { id: 'sustain', name: '续航补给卡', type: 'sustain', points: 0, redeemBalls: 20, rarity: 'N', weight: 12 },
-    { id: 'lucky', name: '四叶幸运卡', type: 'lucky', points: 3, redeemBalls: 0, rarity: 'R', weight: 10 },
-    { id: 'epic', name: '鎏金稀有卡', type: 'epic', points: 10, redeemBalls: 0, rarity: 'SR', weight: 6 },
-    { id: 'legend', name: '御守锦鲤卡', type: 'legend', points: 50, redeemBalls: 0, rarity: 'SSR', weight: 2 }
+    { id: 'base', name: '铜章积分卡', type: 'base', points: 2, redeemBalls: 0, rarity: 'N', weight: 64 },
+    { id: 'sustain', name: '续航补给卡', type: 'sustain', points: 1, redeemBalls: 20, rarity: 'N', weight: 12 },
+    { id: 'lucky', name: '四叶幸运卡', type: 'lucky', points: 5, redeemBalls: 0, rarity: 'R', weight: 13 },
+    { id: 'epic', name: '鎏金稀有卡', type: 'epic', points: 15, redeemBalls: 0, rarity: 'SR', weight: 8 },
+    { id: 'legend', name: '御守锦鲤卡', type: 'legend', points: 60, redeemBalls: 0, rarity: 'SSR', weight: 3 }
   ] as CardDef[],
 
   /** 突发奇遇：连黑免费盲盒局（3选1，免费5-50珠）+ 高倍过载加灯 */
@@ -229,8 +235,8 @@ export const CONFIG = {
       { id: 'void', name: '翡冷翠玉', price: 180, color: '#7ef2cb', glow: '#1a8f6c' }
     ],
     packs: [
-      { id: 'pack_100', name: '百珠补给箱', balls: 100, costPoints: 20 },
-      { id: 'pack_300', name: '豪华弹珠包', balls: 300, costPoints: 50 }
+      { id: 'pack_100', name: '百珠补给箱', balls: 100, costPoints: 120 },
+      { id: 'pack_300', name: '豪华弹珠包', balls: 300, costPoints: 320 }
     ]
   },
 

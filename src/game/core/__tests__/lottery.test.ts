@@ -52,45 +52,73 @@ describe('rollMult / litLanesOf / isWin（W1/W3）', () => {
   })
 })
 
-describe('computeSettle（规格书第五节边界）', () => {
-  it('投5中8× → 退40珠、1张卡', () => {
+describe('computeSettle（结算、出卡与积分规则）', () => {
+  it('投5中8× → 退40珠、1张真实池内卡 + 基础积分', () => {
     const r = computeSettle(rng, 5, 8, 1, 'ball')
-    expect(r).toEqual({ isWin: true, winBalls: 40, cards: 1, cardIds: [] })
+    expect(r.isWin).toBe(true)
+    expect(r.winBalls).toBe(40)
+    expect(r.cards).toBe(1)
+    expect(r.cardIds.length).toBe(1)
+    expect(CONFIG.cardPool.some((c) => c.id === r.cardIds[0])).toBe(true)
+    expect(r.winPoints).toBe(Math.floor(40 / CONFIG.card.ballWinPointsDivisor))
+    expect(r.totalPoints).toBeGreaterThanOrEqual(r.winPoints!)
   })
 
-  it('投15中10× → 退150珠、5张拉满', () => {
+  it('投15中10× → 退150珠、5张实卡拉满', () => {
     const r = computeSettle(rng, 15, 10, 8, 'ball')
     expect(r.winBalls).toBe(150)
     expect(r.cards).toBe(5)
+    expect(r.cardIds.length).toBe(5)
+    expect(r.winPoints).toBe(10)
   })
 
-  it('投5中4× → 退20珠、0张（不足30）', () => {
+  it('投5中4× → 退20珠、0张卡、仍有保底命中积分', () => {
     const r = computeSettle(rng, 5, 4, 6, 'ball')
     expect(r.winBalls).toBe(20)
     expect(r.cards).toBe(0)
+    expect(r.cardIds).toEqual([])
+    expect(r.winPoints).toBeGreaterThanOrEqual(1)
   })
 
-  it('投50中2× → 退100珠、封顶5张（floor(100/30)=3）', () => {
+  it('投50中2× → 退100珠、3张实卡', () => {
     const r = computeSettle(rng, 50, 2, 4, 'ball')
     expect(r.winBalls).toBe(100)
     expect(r.cards).toBe(3)
+    expect(r.cardIds.length).toBe(3)
   })
 
-  it('未中奖 → 零返还', () => {
+  it('未中奖 → 零退珠零出卡', () => {
     const r = computeSettle(rng, 15, 10, 0, 'ball')
-    expect(r).toEqual({ isWin: false, winBalls: 0, cards: 0, cardIds: [] })
+    expect(r.isWin).toBe(false)
+    expect(r.winBalls).toBe(0)
+    expect(r.cards).toBe(0)
+    expect(r.cardIds).toEqual([])
   })
 
-  it('卡片模式：命中不退珠、抽 1..3 张池内卡', () => {
+  it('卡片模式：命中不退珠，抽卡数与基础积分随投注梯度成长', () => {
+    let lowCards = 0
+    let highCards = 0
+    let lowPts = 0
+    let highPts = 0
     for (let i = 0; i < 200; i++) {
-      const r = computeSettle(rng, 5, 6, 9, 'card')
-      expect(r.winBalls).toBe(0)
-      expect(r.cards).toBeGreaterThanOrEqual(1)
-      expect(r.cards).toBeLessThanOrEqual(CONFIG.card.cardModeMaxDraw)
-      for (const id of r.cardIds) {
+      const low = computeSettle(rng, 5, 6, 9, 'card')
+      const high = computeSettle(rng, 50, 6, 9, 'card')
+      expect(low.winBalls).toBe(0)
+      expect(high.winBalls).toBe(0)
+      expect(low.cards).toBeGreaterThanOrEqual(1)
+      expect(low.cards).toBeLessThanOrEqual(2)
+      expect(high.cards).toBeGreaterThanOrEqual(3)
+      expect(high.cards).toBeLessThanOrEqual(CONFIG.card.cardModeMaxDraw)
+      lowCards += low.cards
+      highCards += high.cards
+      lowPts += low.totalPoints ?? 0
+      highPts += high.totalPoints ?? 0
+      for (const id of [...low.cardIds, ...high.cardIds]) {
         expect(CONFIG.cardPool.some((c) => c.id === id)).toBe(true)
       }
     }
+    expect(highCards).toBeGreaterThan(lowCards * 1.8)
+    expect(highPts).toBeGreaterThan(lowPts * 2)
   })
 })
 

@@ -91,9 +91,9 @@ export default function SettingsModal({
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">4. 积分黑科技作弊道具</div>
+            <div className="row-title">4. 积分获取规则与积分黑市</div>
             <div className="row-sub">
-              在【卡册 → 积分黑市】可用积分购买 5 款黑科技道具（邻灯扩充器、倍数重摇器、双球弹射器、幸运偏磁贴、止损保险丝），局内快捷栏一键激活，助你精准冲刺高倍大奖！
+              弹珠模式命中按退珠数直接送基础积分（每 15 珠 +1 分，至少 +1 分），且退珠每满 30 颗必抽 1 张实卡叠加卡面分；卡片模式抽卡数随投注档位梯度提升（1–4 张），高倍（6×–10×）大幅提升稀有卡概率；付费局未中也有参与保底积分（每 10 珠 +1 分）。积分可在【卡册 → 积分黑市】兑换 5 款黑科技道具与外观！
             </div>
           </div>
         </div>

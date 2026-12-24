@@ -18,6 +18,10 @@ export interface SettleResult {
   isWin: boolean
   /** 中奖退珠数（含本金与连击/双星暴击；或止损返还） */
   winBalls: number
+  /** 本局直接获得的积分（命中基础分 / 参与保底分；不含卡面附加分） */
+  winPoints?: number
+  /** 本局总获得积分（直接积分 + 抽到所有卡片的积分之和，供 UI 展示） */
+  totalPoints?: number
   /** 未中奖时触发止损保险丝返还的弹珠数 */
   refundedBalls?: number
   /** 双球模式同时命中两盏灯触发暴击 */

@@ -435,7 +435,7 @@ export default function App() {
         />
       )}
 
-      {doubleOffer !== null && (
+      {doubleOffer !== null && !revealingCards && (
         <DoubleChallengeModal
           wonBalls={doubleOffer}
           onAccept={handleAcceptDouble}

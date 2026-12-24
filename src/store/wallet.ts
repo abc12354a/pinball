@@ -90,10 +90,12 @@ export function cardDefOf(id: string): CardDef | undefined {
 /** 结算入账：退珠 / 止损返还 / 翻倍净奖 / 出卡 / 任务成就 */
 export function applySettle(p: PlayerState, r: SettleResult, ctx: RoundContext): void {
   if (r.isDoubleRound) {
-    // 翻倍局：若赢，winBalls = doubleStake * 2，此前已将 doubleStake 扣出作为押注，此处全额发回
     if (r.isWin) {
       p.balls += r.winBalls
       p.stats.totalWin += r.winBalls - (r.doubleStake ?? 0)
+      if (r.winPoints && r.winPoints > 0) {
+        p.points += r.winPoints
+      }
     }
     return
   }
@@ -101,6 +103,9 @@ export function applySettle(p: PlayerState, r: SettleResult, ctx: RoundContext):
   p.balls += r.winBalls
   if (r.refundedBalls && r.refundedBalls > 0) {
     p.balls += r.refundedBalls
+  }
+  if (r.winPoints && r.winPoints > 0) {
+    p.points += r.winPoints
   }
 
   p.stats.rounds++

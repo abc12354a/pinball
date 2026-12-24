@@ -151,7 +151,7 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     }
   })
 
-  it('钱包积分购买与消耗道具、止损返还入账正确', () => {
+  it('钱包积分购买与消耗道具、止损返还及保底参与积分入账正确', () => {
     const p = createPlayer()
     p.points = 30
     expect(buyGadget(p, 'extra_lamp')).toBe(true)
@@ -159,12 +159,23 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     expect(consumeGadget(p, 'extra_lamp')).toBe(true)
 
     const beforeBalls = p.balls
-    const { sm } = makeMachine(1)
-    applySettle(
-      p,
-      { isWin: false, winBalls: 0, refundedBalls: 12, cards: 0, cardIds: [] },
-      sm.ctx
-    )
+    const beforePts = p.points
+    const { sm, clock } = makeMachine(1)
+    sm.dispatch({ t: 'INSERT', n: 20 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.5 })
+    const unlit = Array.from({ length: 12 }, (_, i) => i).find(
+      (i) => !sm.ctx.litLanes.includes(i)
+    )!
+    sm.ctx.targetLane = unlit
+    sm.dispatch({ t: 'LANDED', lane: unlit })
+    expect(sm.ctx.lastSettle?.winPoints).toBe(2) // 20 / 10 = 2 保底积分
+
+    applySettle(p, { ...sm.ctx.lastSettle!, refundedBalls: 12 }, sm.ctx)
     expect(p.balls).toBe(beforeBalls + 12)
+    expect(p.points).toBe(beforePts + 2)
   })
 })

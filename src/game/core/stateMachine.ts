@@ -327,9 +327,12 @@ export class StateMachine {
     // 1. 翻倍博弈闪电局独立结算
     if (this.ctx.isDoubleRound) {
       const win = this.ctx.litLanes.indexOf(lane) >= 0
+      const winPoints = win ? Math.max(2, Math.floor(this.ctx.doubleStake / this.cfg.card.ballWinPointsDivisor)) : 0
       const settle: SettleResult = {
         isWin: win,
         winBalls: win ? this.ctx.doubleStake * 2 : 0,
+        winPoints,
+        totalPoints: winPoints,
         isDoubleRound: true,
         doubleStake: this.ctx.doubleStake,
         cards: 0,
@@ -359,7 +362,7 @@ export class StateMachine {
           this.cfg,
           this.ctx.litLanes
         )
-      : { isWin: false, winBalls: 0, cards: 0, cardIds: [] }
+      : { isWin: false, winBalls: 0, winPoints: 0, totalPoints: 0, cards: 0, cardIds: [] }
 
     this.ctx.isWin = settle.isWin
     if (settle.isWin) {
@@ -376,8 +379,10 @@ export class StateMachine {
       if (doubleHit) {
         settle.doubleHit = true
         if (this.ctx.mode === 'card') {
+          const extra = drawCard(this.rng, this.cfg.cardPool)
           settle.cards++
-          settle.cardIds.push(drawCard(this.rng, this.cfg.cardPool).id)
+          settle.cardIds.push(extra.id)
+          settle.totalPoints = (settle.totalPoints ?? 0) + extra.points
         } else if (settle.winBalls > 0) {
           settle.winBalls = Math.round(settle.winBalls * this.cfg.gadgetParams.twinDoubleHitMult)
         }
@@ -387,6 +392,12 @@ export class StateMachine {
       this.ctx.feverActive = false
       if (!this.ctx.isFreeRound) {
         this.ctx.lossStreak++
+        // 付费局未中奖：按投珠数发放保底参与积分（每 10 珠 +1 分，至少 +1 分）
+        if (this.ctx.betTotal > 0) {
+          const loyalty = Math.max(1, Math.floor(this.ctx.betTotal / this.cfg.card.missLoyaltyDivisor))
+          settle.winPoints = loyalty
+          settle.totalPoints = loyalty
+        }
       }
       // 止损保险丝：未命中返还 60% 本金
       if (this.ctx.activeGadgets.includes('shield') && !this.ctx.isFreeRound) {

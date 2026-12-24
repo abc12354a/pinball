@@ -144,6 +144,18 @@ function offTotalOf(weights: number[], lit: number[]): number {
   return t
 }
 
+/** 根据倍数加权抽卡：高倍（6×/8×/10×）适度提升 R/SR/SSR 稀有度权重 */
+export function drawCardForMult(
+  rng: RNG,
+  mult: number,
+  pool: readonly CardDef[] = CONFIG.cardPool
+): CardDef {
+  const rareBoost = mult >= 10 ? 2.0 : mult >= 8 ? 1.6 : mult >= 6 ? 1.35 : 1
+  if (rareBoost <= 1) return drawCard(rng, pool)
+  const weights = pool.map((c) => (c.rarity === 'N' ? c.weight : c.weight * rareBoost))
+  return pool[weightedPick(rng, weights)]
+}
+
 export function computeSettle(
   rng: RNG,
   bet: number,
@@ -155,17 +167,51 @@ export function computeSettle(
 ): SettleResult {
   const win = isWin(lane, mult, cfg, customLit)
   if (!win) {
-    return { isWin: false, winBalls: 0, cards: 0, cardIds: [] }
+    return { isWin: false, winBalls: 0, winPoints: 0, totalPoints: 0, cards: 0, cardIds: [] }
   }
+
   if (mode === 'card') {
-    const count = 1 + Math.floor(rng() * cfg.card.cardModeMaxDraw)
+    // 卡片模式：出卡数随投注档位梯度成长（5-14珠:1~2张, 15-29珠:2~3张, 30-50珠:3~4张）
+    const baseMin = bet >= 30 ? 3 : bet >= 15 ? 2 : 1
+    const rawCount = baseMin + (rng() < 0.5 ? 1 : 0)
+    const count = Math.min(cfg.card.cardModeMaxDraw, rawCount)
     const cardIds: string[] = []
-    for (let i = 0; i < count; i++) cardIds.push(drawCard(rng, cfg.cardPool).id)
-    return { isWin: true, winBalls: 0, cards: count, cardIds }
+    let cardPts = 0
+    for (let i = 0; i < count; i++) {
+      const card = drawCardForMult(rng, mult, cfg.cardPool)
+      cardIds.push(card.id)
+      cardPts += card.points
+    }
+    const winPoints = Math.max(1, Math.floor((bet * mult) / cfg.card.cardWinPointsDivisor))
+    return {
+      isWin: true,
+      winBalls: 0,
+      winPoints,
+      totalPoints: winPoints + cardPts,
+      cards: count,
+      cardIds
+    }
   }
+
+  // 弹珠模式：退珠 + 基础命中积分 + 每满 30 珠真正抽出池内卡片（修复旧版只计数不发卡/不加分的问题）
   const winBalls = bet * mult
   const cards = Math.min(Math.floor(winBalls / cfg.card.perCard), cfg.card.maxCardsPerRound)
-  return { isWin: true, winBalls, cards, cardIds: [] }
+  const cardIds: string[] = []
+  let cardPts = 0
+  for (let i = 0; i < cards; i++) {
+    const card = drawCardForMult(rng, mult, cfg.cardPool)
+    cardIds.push(card.id)
+    cardPts += card.points
+  }
+  const winPoints = Math.max(1, Math.floor(winBalls / cfg.card.ballWinPointsDivisor))
+  return {
+    isWin: true,
+    winBalls,
+    winPoints,
+    totalPoints: winPoints + cardPts,
+    cards,
+    cardIds
+  }
 }
 
 export function drawCard(rng: RNG, pool: readonly CardDef[] = CONFIG.cardPool): CardDef {
