@@ -229,3 +229,25 @@ export function drawMysteryStakes(rng: RNG, cfg: typeof CONFIG = CONFIG): number
   }
   return picked
 }
+
+/** NO.13 命运改装机：随机抽取本局 Roguelike 机械词条 */
+export function rollModifier(rng: RNG, cfg: typeof CONFIG = CONFIG) {
+  const list = cfg.modifiers
+  return list[Math.floor(rng() * list.length)]
+}
+
+/** 从非弹跳钉候选池中随机抽取不重复的赏金电弧钉索引 */
+export function pickBountyPegIndices(
+  rng: RNG,
+  candidateIndices: readonly number[],
+  count: number
+): number[] {
+  const pool = [...candidateIndices]
+  const picked: number[] = []
+  while (picked.length < count && pool.length > 0) {
+    const idx = Math.floor(rng() * pool.length)
+    picked.push(pool.splice(idx, 1)[0])
+  }
+  picked.sort((a, b) => a - b)
+  return picked
+}

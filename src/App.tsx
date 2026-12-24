@@ -15,9 +15,10 @@ import CardRevealModal from './components/modals/CardRevealModal'
 import MysteryBonusModal from './components/modals/MysteryBonusModal'
 import DoubleChallengeModal from './components/modals/DoubleChallengeModal'
 import MachineSelectModal from './components/modals/MachineSelectModal'
+import ArcadeRunModal from './components/modals/ArcadeRunModal'
 import { FlameIcon, SparkleIcon } from './components/Icons'
 
-type ActiveModal = 'machines' | 'cards' | 'missions' | 'supply' | 'settings' | null
+type ActiveModal = 'machines' | 'run' | 'cards' | 'missions' | 'supply' | 'settings' | null
 
 export default function App() {
   const storeRef = useRef<GameStore | null>(null)
@@ -55,9 +56,13 @@ export default function App() {
     const rect = container.getBoundingClientRect()
     const engine = new GameEngine(canvas, rect.width || 375, rect.height || 560, {
       initialMachine: store.player.activeMachine,
+      getRelics: () => store.relics,
+      isGoldenBallReady: () => store.isGoldenBallReady,
+      getGoldenCharge: () => store.player.goldenBallCharge,
+      getJackpotPool: () => store.player.jackpotPool,
       onSettle: (result, roundCtx) => {
         store.handleSettle(result, roundCtx)
-        if (result.cardIds && result.cardIds.length > 0) {
+        if (!store.activeRun && result.cardIds && result.cardIds.length > 0) {
           window.setTimeout(() => {
             setRevealingCards(result.cardIds)
           }, 750)
@@ -71,23 +76,57 @@ export default function App() {
           'success'
         )
       },
+      onBountyPegReward: (balls, totalHits) => {
+        store.handleBumperReward(balls)
+        if (totalHits >= CONFIG.bountyPegs.comboTarget) {
+          notify(`电弧三连撞引爆！结算额外 +${CONFIG.bountyPegs.comboBonusBalls} 珠！`, 'success')
+        }
+      },
       onOverload: (mult) => {
         notify(`电路过载！${mult}× 高倍额外点亮 1 盏红灯`, 'success')
+      },
+      onModifierRolled: (modId) => {
+        const mod = CONFIG.modifiers.find((x) => x.id === modId)
+        if (mod) notify(`NO.13 词条翻牌：【${mod.name}】${mod.badge}`, 'success')
       },
       onGateHit: () => {
         notify(`穿过滑动奖励门！本局倍数即时 +${CONFIG.bonusGate.multBonus}×`, 'success')
       },
+      onJackpotWon: (poolBalls) => {
+        notify(`🔥 NO.07 机械 JACKPOT 爆池！独享 +${poolBalls} 珠！`, 'success')
+      },
+      onRushStart: () => {
+        notify('⚡ 3 连胜达成！启动 10 球纯物理 FEVER RUSH 狂潮！', 'success')
+        forceUpdate()
+      },
+      onRushComplete: (totalBalls, hitCount) => {
+        const pts = totalBalls > 0 ? store.handleBumperOverdrive(totalBalls) : 0
+        notify(
+          totalBalls > 0
+            ? `FEVER RUSH 结束！命中 ${hitCount} 球共赢 +${totalBalls} 珠${pts > 0 ? ` · +${pts} 积分` : ''}`
+            : 'FEVER RUSH 狂潮结束！继续下一局！',
+          totalBalls > 0 ? 'success' : 'info'
+        )
+        forceUpdate()
+      },
       onRoundComplete: (lastSettle, roundCtx) => {
+        // 冲榜赛结束时直接弹出段位战绩卡，不弹出常规翻倍/免费局
+        if (store.activeRun?.finished) {
+          setActiveModal('run')
+          return
+        }
         if (
           lastSettle &&
           lastSettle.isWin &&
           !roundCtx.isDoubleRound &&
+          !lastSettle.feverRushTriggered &&
           lastSettle.winBalls >= CONFIG.doubleChallenge.minWinBalls
         ) {
           setDoubleOffer(lastSettle.winBalls)
           return
         }
         if (
+          !store.activeRun &&
           lastSettle &&
           !lastSettle.isWin &&
           !roundCtx.isFreeRound &&
@@ -142,6 +181,7 @@ export default function App() {
 
   const insertBalls = useCallback(
     (n: number) => {
+      if (engineRef.current?.isRushActive) return false
       const r = store.insert(n)
       if (!r.ok) {
         notify(r.reason ?? '无法投珠', 'warn')
@@ -155,7 +195,7 @@ export default function App() {
 
   const handleQuickPlay = useCallback(() => {
     const eng = engineRef.current
-    if (!eng || eng.sm.phase !== 'IDLE') return
+    if (!eng || eng.isRushActive || eng.sm.phase !== 'IDLE') return
     soundManager.playCoin()
     if (insertBalls(CONFIG.bet.min)) {
       if (eng.sm.canStart) {
@@ -236,7 +276,7 @@ export default function App() {
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       const eng = engineRef.current
-      if (!eng) return
+      if (!eng || eng.isRushActive) return
 
       if (e.key === '1') {
         soundManager.playCoin()
@@ -286,18 +326,23 @@ export default function App() {
   const sm = engineRef.current?.sm
   const ctx = sm?.ctx
   const phase = sm?.phase ?? 'IDLE'
-  const plungerActive = phase === 'FIRE' || phase === 'BET_WINDOW'
+  const isRushActive = engineRef.current?.isRushActive ?? false
+  const plungerActive = !isRushActive && (phase === 'FIRE' || phase === 'BET_WINDOW')
   const player = snap.player
+  const activeRun = snap.activeRun
   const machine = getMachineDef(player.activeMachine)
+  const inRun = Boolean(activeRun && !activeRun.finished)
 
   return (
     <div className="arcade-shell">
       <div className="device-chassis">
         <CabinetMarquee
           player={player}
+          activeRun={activeRun}
           soundOn={soundOn}
           onToggleSound={handleToggleSound}
           onOpenMachines={() => setActiveModal('machines')}
+          onOpenArcadeRun={() => setActiveModal('run')}
           onOpenCards={() => {
             setCardShopTab('album')
             setActiveModal('cards')
@@ -328,24 +373,64 @@ export default function App() {
               />
 
               <div className="cabinet-badge-overlay">
-                <span className="live-chip" style={{ borderColor: `${machine.accentHex}99` }}>
-                  {machine.code}
-                </span>
-                {ctx?.isFreeRound && (
-                  <span className="live-chip card">
-                    <SparkleIcon size={11} /> FREE
+                <div className="badge-group">
+                  <span className="live-chip" style={{ borderColor: `${machine.accentHex}99` }}>
+                    {machine.code}
                   </span>
-                )}
-                {ctx?.isDoubleRound && (
-                  <span className="live-chip fever">
-                    <FlameIcon size={11} /> 2× DOUBLE
-                  </span>
-                )}
-                {ctx?.feverActive && !ctx?.isDoubleRound && (
-                  <span className="live-chip fever">
-                    <FlameIcon size={11} /> FEVER
-                  </span>
-                )}
+                  {inRun && activeRun && (
+                    <span className="live-chip fever">
+                      RUN {activeRun.roundsPlayed}/{activeRun.maxRounds}
+                    </span>
+                  )}
+                  {ctx?.isFreeRound && (
+                    <span className="live-chip card">
+                      <SparkleIcon size={11} /> FREE
+                    </span>
+                  )}
+                  {ctx?.isDoubleRound && (
+                    <span className="live-chip fever">
+                      <FlameIcon size={11} /> 2× DOUBLE
+                    </span>
+                  )}
+                  {ctx?.feverActive && !ctx?.isDoubleRound && (
+                    <span className="live-chip fever">
+                      <FlameIcon size={11} /> FEVER
+                    </span>
+                  )}
+                </div>
+
+                <div className="badge-group">
+                  {machine.signatureFeature === 'golden_rush' && (
+                    <span
+                      className={`live-chip gold tabular ${
+                        ctx?.isGoldenBall || player.goldenBallCharge >= CONFIG.goldenBall.chargeTarget
+                          ? 'ready'
+                          : ''
+                      }`}
+                    >
+                      {ctx?.isGoldenBall || player.goldenBallCharge >= CONFIG.goldenBall.chargeTarget
+                        ? '★ 鎏金 1.5×'
+                        : `金球 ${player.goldenBallCharge}/${CONFIG.goldenBall.chargeTarget}`}
+                    </span>
+                  )}
+                  {machine.signatureFeature === 'jackpot' && (
+                    <span className="live-chip gold ready tabular">
+                      JP {String(player.jackpotPool).padStart(4, '0')}
+                    </span>
+                  )}
+                  {machine.signatureFeature === 'bounty_slots' && (
+                    <span className="live-chip card tabular">
+                      ⚡ 电弧 {ctx?.bountyPegHits.length ?? 0}/{CONFIG.bountyPegs.comboTarget}
+                    </span>
+                  )}
+                  {machine.signatureFeature === 'modifiers' && (
+                    <span className="live-chip gold">
+                      {ctx?.activeModifier
+                        ? `⚡ ${CONFIG.modifiers.find((x) => x.id === ctx.activeModifier)?.name ?? '改装'}`
+                        : '⚡ 随机词条'}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -367,7 +452,10 @@ export default function App() {
             comboCount={ctx?.comboCount ?? 0}
             isFreeRound={ctx?.isFreeRound ?? false}
             isDoubleRound={ctx?.isDoubleRound ?? false}
-            gadgetsOwned={player.gadgets}
+            isGoldenBall={ctx?.isGoldenBall ?? false}
+            activeModifier={ctx?.activeModifier ?? null}
+            isRushActive={isRushActive}
+            gadgetsOwned={store.effectiveGadgets}
             activeGadgets={ctx?.activeGadgets ?? []}
             lastSettle={ctx?.lastSettle ?? null}
             onInsert={insertBalls}
@@ -389,6 +477,16 @@ export default function App() {
           store={store}
           onClose={() => setActiveModal(null)}
           onMachineApplied={handleMachineApplied}
+          onOpenArcadeRun={() => setActiveModal('run')}
+          onNotify={notify}
+        />
+      )}
+
+      {(activeModal === 'run' || activeRun?.finished) && (
+        <ArcadeRunModal
+          store={store}
+          activeRun={activeRun}
+          onClose={() => setActiveModal(null)}
           onNotify={notify}
         />
       )}
@@ -444,7 +542,7 @@ export default function App() {
         />
       )}
 
-      {doubleOffer !== null && !revealingCards && (
+      {doubleOffer !== null && !revealingCards && !activeRun?.finished && (
         <DoubleChallengeModal
           wonBalls={doubleOffer}
           onAccept={handleAcceptDouble}

@@ -349,6 +349,74 @@ class SoundManager {
       osc.stop(now + 0.52)
     } catch {}
   }
+
+  /** 听牌慢动作：低沉心跳鼓点 */
+  playReachBeat(): void {
+    this.vibrate('light')
+    if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
+    try {
+      const now = ctx.currentTime
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(92, now)
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.16)
+      gain.gain.setValueAtTime(0.24, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.19)
+    } catch {}
+  }
+
+  /** 赏金电弧钉：清脆电流脉冲音 */
+  playElectricZap(): void {
+    this.vibrate('medium')
+    if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
+    try {
+      const now = ctx.currentTime
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(1320, now)
+      osc.frequency.exponentialRampToValueAtTime(480, now + 0.09)
+      gain.gain.setValueAtTime(0.14, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.12)
+    } catch {}
+  }
+
+  /** NO.07 累计大奖池爆池警报 + 凯旋和弦 */
+  playJackpotSiren(): void {
+    this.vibrate('heavy')
+    if (!this.enabled) return
+    const ctx = this.ensureCtx()
+    if (!ctx) return
+    try {
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
+      notes.forEach((f, idx) => {
+        const now = ctx.currentTime + idx * 0.07
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sawtooth'
+        osc.frequency.setValueAtTime(f, now)
+        gain.gain.setValueAtTime(0.14, now)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(now)
+        osc.stop(now + 0.38)
+      })
+    } catch {}
+  }
 }
 
 export const soundManager = new SoundManager()

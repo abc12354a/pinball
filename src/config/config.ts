@@ -27,7 +27,23 @@ export interface GadgetDef {
   usablePhases: readonly ('READY' | 'BET_WINDOW' | 'FIRE')[]
 }
 
-export type MachineId = 'classic' | 'highroller' | 'collector'
+export type MachineId = 'classic' | 'highroller' | 'collector' | 'chaos'
+
+export type SignatureFeature = 'golden_rush' | 'jackpot' | 'bounty_slots' | 'modifiers'
+
+export type ModifierId =
+  | 'dual_gate'
+  | 'overclock_mult'
+  | 'wide_lamps'
+  | 'bounty_storm'
+  | 'bumper_frenzy'
+
+export interface ModifierDef {
+  id: ModifierId
+  name: string
+  badge: string
+  desc: string
+}
 
 export interface MachineDef {
   id: MachineId
@@ -36,6 +52,8 @@ export interface MachineDef {
   tagline: string
   desc: string
   unlockPoints: number
+  /** 该机台招牌专属玩法 */
+  signatureFeature: SignatureFeature
   /** 盘面顶部铭文 */
   stencil: string
   /** 盘面珐琅渐变配色 [topCenter, mid, edge] */
@@ -96,15 +114,16 @@ export const CONFIG = {
     powerBiasMax: 0.12
   },
 
-  /** 3 台可切换的实体机台配置 */
+  /** 4 台风格迥异的可切换实体机台 */
   machines: [
     {
       id: 'classic',
       code: 'NO.04',
       name: '经典均衡机',
-      tagline: '2×–10× 标准节奏 · 均衡耐玩',
-      desc: '最经典的立式弹珠礼品机配比：五档倍数平滑过渡、2 颗红白金弹跳钉，适合日常稳扎稳打。',
+      tagline: '鎏金重球 · 十连珠狂潮',
+      desc: '招牌玩法【鎏金重球 + FEVER十连珠狂潮】：累计投满 150 珠激活炽金重球（命中 1.5× 暴击 + 保底出卡）；达成 3 连胜自动引爆 10 颗纯物理自由钢珠满屏乱舞！',
       unlockPoints: 0,
+      signatureFeature: 'golden_rush',
       stencil: 'TOKYO MECHANICAL · SERIES 04',
       enamelStops: ['#1f3a66', '#132544', '#0a1428'],
       accentHex: '#e8492a',
@@ -127,9 +146,10 @@ export const CONFIG = {
       id: 'highroller',
       code: 'NO.07',
       name: '狂暴高倍机',
-      tagline: '4×–20× 高波冲刺 · 四星弹跳钉',
-      desc: '专攻心跳高倍！起步 4× 最高 20×，盘面升级为 4 颗菱形黄金弹跳钉，高频送珠且充能喷泉直飙 +35 珠！',
+      tagline: '4×–20× · 累计大奖池',
+      desc: '招牌玩法【机械翻牌 JACKPOT 大奖池】：每局投注 8% 注入全局奖池（300 珠起滚）；在单灯高倍档（12×/16×/20×）穿过滑动奖励门并命中亮灯，整座奖池一次倾泻！',
       unlockPoints: 45,
+      signatureFeature: 'jackpot',
       stencil: 'HIGH ROLLER · SERIES 07',
       enamelStops: ['#591d2e', '#36111c', '#1c080f'],
       accentHex: '#ff9524',
@@ -152,9 +172,10 @@ export const CONFIG = {
       id: 'collector',
       code: 'NO.09',
       name: '集卡专机',
-      tagline: '双翡翠抽卡槽 · 稀有掉率 ×1.25',
-      desc: '图鉴收藏党专属！1 号与 12 号轨道内置翡翠抽卡槽，未中红灯落入也能保底抽 1 张图鉴卡；中奖出卡时额外 +1 抽且稀有卡掉率微升 ×1.25。',
+      tagline: '双翡翠槽 · 赏金电弧钉',
+      desc: '招牌玩法【赏金电弧钉 + 双翡翠抽卡槽】：每局随机通电 3 颗电弧钉，擦撞即掉 +2 珠，三连撞炸 +15 珠并送 1 卡；1/12 号轨未中红灯也保底抽 1 张图鉴卡！',
       unlockPoints: 35,
+      signatureFeature: 'bounty_slots',
       stencil: 'COLLECTOR EDITION · SERIES 09',
       enamelStops: ['#164a3e', '#0d2e27', '#061915'],
       accentHex: '#24b88a',
@@ -172,8 +193,126 @@ export const CONFIG = {
       cardSlotLanes: [0, 11],
       cardRarityBoost: 1.25,
       cardBonusDraw: 1
+    },
+    {
+      id: 'chaos',
+      code: 'NO.13',
+      name: '命运改装机',
+      tagline: '每局随机 Roguelike 词条',
+      desc: '招牌玩法【台主暗改随机词条】：每局开球自动翻出 1 张机械改装牌（双门齐开 / 倍增 ×1.5 / 宽灯 +2 / 电弧风暴 / 弹跳狂潮），局局都有全新惊喜！',
+      unlockPoints: 60,
+      signatureFeature: 'modifiers',
+      stencil: 'CHAOS MODIFIED · SERIES 13',
+      enamelStops: ['#2b243f', '#181427', '#0b0913'],
+      accentHex: '#f5a623',
+      multLevels: [2, 4, 6, 9, 12],
+      multWeights: [38, 28, 18, 10, 6],
+      litPatternByMult: {
+        2: [2, 4, 7, 10],
+        4: [3, 6, 9],
+        6: [4, 9],
+        9: [1],
+        12: [8]
+      },
+      bumperIndices: [24, 28, 40, 42],
+      overdriveRewardBalls: 30,
+      cardSlotLanes: [],
+      cardRarityBoost: 1.15,
+      cardBonusDraw: 0
     }
   ] as readonly MachineDef[],
+
+  /** NO.13 命运改装机随机词条池 */
+  modifiers: [
+    {
+      id: 'dual_gate',
+      name: '双门齐开',
+      badge: '双奖励门',
+      desc: '顶部同时巡航 2 扇 +2× 奖励门，连穿直飙 +4×'
+    },
+    {
+      id: 'overclock_mult',
+      name: '倍增超频',
+      badge: '倍数 ×1.5',
+      desc: '本局摇出倍数自动 ×1.5（向上取整，最高直冲 18×）'
+    },
+    {
+      id: 'wide_lamps',
+      name: '宽灯福利',
+      badge: '额外 +2 灯',
+      desc: '在原有亮灯轨道外额外点亮 2 盏红灯，命中率飙升'
+    },
+    {
+      id: 'bounty_storm',
+      name: '电弧风暴',
+      badge: '4 颗赏金钉',
+      desc: '随机通电 4 颗电弧钉，每撞 +3 珠，三连撞炸 +15 珠'
+    },
+    {
+      id: 'bumper_frenzy',
+      name: '弹跳狂潮',
+      badge: '弹跳钉 ×3',
+      desc: '盘面 4 颗黄金弹跳钉每撞掉 +3 珠且双倍充能'
+    }
+  ] as readonly ModifierDef[],
+
+  /** NO.04 鎏金重球参数 */
+  goldenBall: {
+    chargeTarget: 150,
+    winMult: 1.5,
+    guaranteedCards: 1
+  },
+
+  /** NO.04 FEVER 十连珠狂潮参数 */
+  feverRush: {
+    ballCount: 10,
+    rewardPerHit: 5,
+    litLanes: [1, 3, 5, 6, 8, 10] as readonly number[]
+  },
+
+  /** NO.07 机械翻牌累计大奖池（Progressive JACKPOT） */
+  jackpot: {
+    initialBalls: 300,
+    maxBalls: 2500,
+    contributionRate: 0.08,
+    minSingleLampMult: 12
+  },
+
+  /** NO.09 & NO.13 赏金电弧钉 */
+  bountyPegs: {
+    count: 3,
+    stormCount: 4,
+    hitRewardBalls: 2,
+    stormHitRewardBalls: 3,
+    comboTarget: 3,
+    comboBonusBalls: 15
+  },
+
+  /** 稀有图鉴永久被动光环（点亮图鉴即可跨机台生效） */
+  relics: {
+    luckyGateWidthBoost: 1.15,
+    epicBumperChargeReduction: 1,
+    legendWinBallsBonus: 0.05
+  },
+
+  /** 20 局百珠冲榜挑战赛（Arcade Run） */
+  arcadeRun: {
+    startBalls: 100,
+    maxRounds: 20,
+    starterGadgets: {
+      extra_lamp: 1,
+      reroll_mult: 1,
+      twin_ball: 1,
+      shield: 1
+    } as Partial<Record<GadgetId, number>>,
+    grades: [
+      { grade: 'S+', minBalls: 400, title: '传说弹珠之神' },
+      { grade: 'S', minBalls: 260, title: '街机厅传奇大师' },
+      { grade: 'A', minBalls: 160, title: '金牌弹珠机师' },
+      { grade: 'B', minBalls: 100, title: '稳健街机好手' },
+      { grade: 'C', minBalls: 0, title: '见习挑战者' }
+    ] as readonly { grade: 'S+' | 'S' | 'A' | 'B' | 'C'; minBalls: number; title: string }[]
+  },
 
   /** 盘面动态机关：顶部滑动奖励门（Bonus Gate） */
   bonusGate: {

@@ -40,6 +40,15 @@ export function loadPlayer(): PlayerState {
         ? data.unlockedMachines
         : fresh.unlockedMachines,
       activeMachine: data.activeMachine ?? fresh.activeMachine,
+      goldenBallCharge:
+        typeof data.goldenBallCharge === 'number' && Number.isFinite(data.goldenBallCharge)
+          ? Math.max(0, data.goldenBallCharge)
+          : fresh.goldenBallCharge,
+      jackpotPool:
+        typeof data.jackpotPool === 'number' && Number.isFinite(data.jackpotPool)
+          ? Math.max(fresh.jackpotPool, data.jackpotPool)
+          : fresh.jackpotPool,
+      arcadeRunRecords: Array.isArray(data.arcadeRunRecords) ? data.arcadeRunRecords : [],
       unlockedSkins: Array.isArray(data.unlockedSkins) ? data.unlockedSkins : fresh.unlockedSkins,
       activeSkin: data.activeSkin ?? fresh.activeSkin,
       dailyMissions: { ...fresh.dailyMissions, ...(data.dailyMissions ?? {}) },

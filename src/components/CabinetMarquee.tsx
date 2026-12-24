@@ -1,4 +1,5 @@
 import { CONFIG, getMachineDef } from '../config/config'
+import type { ArcadeRunState } from '../store/gameStore'
 import type { PlayerState } from '../store/wallet'
 import {
   CardsIcon,
@@ -13,9 +14,11 @@ import {
 
 export interface CabinetMarqueeProps {
   player: PlayerState
+  activeRun: ArcadeRunState | null
   soundOn: boolean
   onToggleSound: () => void
   onOpenMachines: () => void
+  onOpenArcadeRun: () => void
   onOpenCards: () => void
   onOpenMissions: () => void
   onOpenSupply: () => void
@@ -24,9 +27,11 @@ export interface CabinetMarqueeProps {
 
 export default function CabinetMarquee({
   player,
+  activeRun,
   soundOn,
   onToggleSound,
   onOpenMachines,
+  onOpenArcadeRun,
   onOpenCards,
   onOpenMissions,
   onOpenSupply,
@@ -44,6 +49,8 @@ export default function CabinetMarquee({
 
   const level = Math.max(1, Math.floor(player.stats.rounds / 5) + 1)
   const machine = getMachineDef(player.activeMachine)
+  const inRun = Boolean(activeRun && !activeRun.finished)
+  const shownBalls = inRun && activeRun ? activeRun.balls : player.balls
 
   return (
     <header className="marquee-bar">
@@ -74,7 +81,9 @@ export default function CabinetMarquee({
             </button>
           </h1>
           <span className="pilot-meta">
-            Lv.{level} · {machine.name}
+            {inRun && activeRun
+              ? `冲榜赛 ${activeRun.roundsPlayed}/${activeRun.maxRounds} 局 · ${machine.name}`
+              : `Lv.${level} · ${machine.name}`}
           </span>
         </div>
       </div>
@@ -84,14 +93,30 @@ export default function CabinetMarquee({
           id="btn-balls-vault"
           type="button"
           className="vault-item"
-          onClick={onOpenSupply}
-          aria-label="弹珠余额与补给"
+          onClick={inRun ? onOpenArcadeRun : onOpenSupply}
+          aria-label={inRun ? '冲榜赛进度与弹珠' : '弹珠余额与补给'}
         >
           <SteelBallIcon size={15} />
-          <span className="vault-value tabular">{player.balls}</span>
-          <span className="vault-plus" aria-hidden="true">
-            +
-          </span>
+          <span className="vault-value tabular">{shownBalls}</span>
+          {inRun && activeRun ? (
+            <span
+              className="tabular"
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                padding: '1px 5px',
+                borderRadius: '999px',
+                background: 'var(--vermilion)',
+                color: '#fff'
+              }}
+            >
+              {activeRun.roundsPlayed}/{activeRun.maxRounds}
+            </span>
+          ) : (
+            <span className="vault-plus" aria-hidden="true">
+              +
+            </span>
+          )}
         </button>
 
         <span className="vault-divider" aria-hidden="true" />

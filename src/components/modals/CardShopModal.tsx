@@ -138,18 +138,29 @@ export default function CardShopModal({
       {activeTab === 'album' && (
         <>
           <div className="hardware-label">
-            <span>单局赢满 {CONFIG.card.perCard} 珠触发出卡 · 稀有卡极难获取</span>
-            <span className="tabular">SSR 基础 0.5%</span>
+            <span>点亮稀有图鉴永久激活全机台光环 · SSR 基础 0.5%</span>
+            <span className="tabular">满 {CONFIG.card.perCard} 珠出卡</span>
           </div>
           <div className="card-album-grid">
             {CONFIG.cardPool.map((c) => {
               const count = p.cards[c.id] ?? 0
+              const relicCopy =
+                c.id === 'lucky'
+                  ? '光环：奖励门 +15% 宽'
+                  : c.id === 'epic'
+                    ? '光环：4 撞弹跳即喷泉'
+                    : c.id === 'legend'
+                      ? '光环：退珠 +5%·金边'
+                      : null
               return (
                 <div
                   key={c.id}
                   className={`album-card r-${c.rarity} ${count === 0 ? 'locked' : ''}`}
                 >
-                  <span className={`rarity-tag r-${c.rarity}`}>{c.rarity}</span>
+                  <span className={`rarity-tag r-${c.rarity}`}>
+                    {c.rarity}
+                    {relicCopy && count > 0 ? ' · 光环激活' : ''}
+                  </span>
                   <div className="album-emblem">
                     <CardEmblem id={c.id} />
                   </div>
@@ -159,6 +170,17 @@ export default function CardShopModal({
                       ? `可兑换 +${c.redeemBalls} 珠`
                       : `基础掉率 ${(c.weight / 10).toFixed(1)}%`}
                   </div>
+                  {relicCopy && (
+                    <div
+                      className="album-desc"
+                      style={{
+                        color: count > 0 ? 'var(--jade)' : 'var(--ink-muted)',
+                        fontWeight: 700
+                      }}
+                    >
+                      {relicCopy}
+                    </div>
+                  )}
                   <div className="album-count">持有 {count} 张</div>
                 </div>
               )

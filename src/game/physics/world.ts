@@ -308,12 +308,24 @@ export class PlinkoWorld {
 
   /** 双球模式副球（非双球局为 null） */
   companion: CompanionBall | null = null
+  /** NO.04 FEVER 十连珠狂潮：10 颗纯物理自由钢珠 */
+  rushBalls: CompanionBall[] = []
 
   onLanded: ((lane: number, companionLane?: number) => void) | null = null
   onBumperHit: ((index: number) => void) | null = null
   onPegHit:
-    | ((x: number, y: number, nx: number, ny: number, depthRatio: number, speed: number) => void)
+    | ((
+        x: number,
+        y: number,
+        nx: number,
+        ny: number,
+        depthRatio: number,
+        speed: number,
+        pegIndex: number
+      ) => void)
     | null = null
+  onRushBallLanded: ((lane: number, bx: number, by: number) => void) | null = null
+  onRushComplete: (() => void) | null = null
 
   landedLane = -1
   sinkLane = -1
@@ -341,6 +353,34 @@ export class PlinkoWorld {
 
   get target(): number {
     return this.targetLane
+  }
+
+  get isRushActive(): boolean {
+    return this.rushBalls.length > 0
+  }
+
+  /** 启动 NO.04 FEVER 十连珠狂潮：连续射出 N 颗全自由纯物理钢珠 */
+  launchRush(count: number = CONFIG.feverRush.ballCount): void {
+    this.rushBalls = []
+    for (let i = 0; i < count; i++) {
+      const seed = ((Math.random() * 0xffffffff) ^ ((this.seedCounter++ + i * 7919) * 2654435761)) >>> 0
+      const p = 0.2 + ((i * 0.67 + Math.random() * 0.25) % 0.75)
+      this.rushBalls.push({
+        state: 'flying',
+        delay: i * 0.13,
+        bx: this.layout.spawn.x,
+        by: this.layout.spawn.y,
+        bvx: -(140 + 300 * p),
+        bvy: 30 + 60 * (1 - p),
+        trailX: new Float32Array(TRAIL_LEN),
+        trailY: new Float32Array(TRAIL_LEN),
+        trailLen: 0,
+        landedLane: -1,
+        sinkLane: -1,
+        sinkTargetY: 0,
+        rng: mulberry32(seed)
+      })
+    }
   }
 
   launch(power: number): void {
@@ -401,6 +441,7 @@ export class PlinkoWorld {
   step(dt: number): void {
     this.stepPrimary(dt)
     this.stepCompanion(dt)
+    this.stepRush(dt)
     this.decayFlash(dt)
 
     if (!this.landedDispatched && this.state === 'landed') {
@@ -440,7 +481,7 @@ export class PlinkoWorld {
     this.bx += this.bvx * dt
     this.by += this.bvy * dt
 
-    this.collidePegsFor(this, this.rng, r, pegRestitution, jitter)
+    this.collidePegsFor(this, this.rng, r, pegRestitution, jitter, false)
     collideBoardGeometry(this, L, r, wallRestitution)
 
     const idx = this.trailLen < TRAIL_LEN ? this.trailLen : this.trailLen % TRAIL_LEN
@@ -461,6 +502,28 @@ export class PlinkoWorld {
   private stepCompanion(dt: number): void {
     const c = this.companion
     if (!c) return
+    this.stepExtraBall(c, dt, false)
+  }
+
+  private stepRush(dt: number): void {
+    if (this.rushBalls.length === 0) return
+    let allDone = true
+    for (let i = 0; i < this.rushBalls.length; i++) {
+      const b = this.rushBalls[i]
+      const prevState = b.state
+      this.stepExtraBall(b, dt, true)
+      if (prevState === 'flying' && b.state === 'sinking') {
+        this.onRushBallLanded?.(b.sinkLane, b.bx, b.by)
+      }
+      if (b.state !== 'landed') allDone = false
+    }
+    if (allDone) {
+      this.rushBalls = []
+      this.onRushComplete?.()
+    }
+  }
+
+  private stepExtraBall(c: CompanionBall, dt: number, isRush: boolean): void {
     if (c.delay > 0) {
       c.delay = Math.max(0, c.delay - dt)
       return
@@ -493,7 +556,7 @@ export class PlinkoWorld {
     c.bx += c.bvx * dt
     c.by += c.bvy * dt
 
-    this.collidePegsFor(c, c.rng, r, pegRestitution, jitter)
+    this.collidePegsFor(c, c.rng, r, pegRestitution, jitter, isRush)
     collideBoardGeometry(c, L, r, wallRestitution)
 
     const idx = c.trailLen < TRAIL_LEN ? c.trailLen : c.trailLen % TRAIL_LEN
@@ -532,7 +595,14 @@ export class PlinkoWorld {
     }
   }
 
-  private collidePegsFor(b: BallState, rng: RNG, r: number, e: number, jitter: number): void {
+  private collidePegsFor(
+    b: BallState,
+    rng: RNG,
+    r: number,
+    e: number,
+    jitter: number,
+    isRush: boolean
+  ): void {
     const pegs = this.layout.pegs
     const n = this.layout.pegCount
     for (let i = 0; i < n; i++) {
@@ -571,7 +641,7 @@ export class PlinkoWorld {
         }
       }
       if (isBumper) {
-        if (this.pegFlash[i] < 0.2) this.onBumperHit?.(i)
+        if (!isRush && this.pegFlash[i] < 0.2) this.onBumperHit?.(i)
         this.pegFlash[i] = 1.6
       } else {
         if (this.pegFlash[i] < 0.15) {
@@ -583,7 +653,7 @@ export class PlinkoWorld {
             )
           )
           const speed = Math.sqrt(b.bvx * b.bvx + b.bvy * b.bvy)
-          this.onPegHit?.(b.bx, b.by, nx, ny, depthRatio, speed)
+          this.onPegHit?.(b.bx, b.by, nx, ny, depthRatio, speed, isRush ? -1 : i)
         }
         this.pegFlash[i] = 1
       }

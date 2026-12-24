@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
-import { CONFIG, type GadgetId, type MachineId } from '../config/config'
+import { CONFIG, getMachineDef, type GadgetId, type MachineId } from '../config/config'
 import type { StateMachine } from '../game/core/stateMachine'
-import type { RoundContext, SettleResult } from '../game/core/types'
+import type { CardRelics, RoundContext, SettleResult } from '../game/core/types'
 import {
   applySettle,
   buyBallPack,
@@ -13,24 +13,41 @@ import {
   consumeGadget,
   createPlayer,
   equipSkin,
+  getCardRelics,
+  gradeForRunBalls,
   redeemSustain,
   selectMachine,
   unlockMachine,
+  type ArcadeRunRecord,
   type PlayerState
 } from './wallet'
 import { loadPlayer, savePlayer } from './persist'
 
 /**
- * GameStore —— 钱包/道具/模式/持久化的单一出口，桥接状态机 ↔ React。
+ * GameStore —— 钱包 / 道具 / 4 大机台专属状态 / 20 局冲榜沙盒 / 持久化的单一出口。
  */
+
+export interface ArcadeRunState {
+  balls: number
+  peakBalls: number
+  roundsPlayed: number
+  maxRounds: number
+  wins: number
+  gadgets: Partial<Record<GadgetId, number>>
+  machineId: MachineId
+  finished: boolean
+  lastRecord: ArcadeRunRecord | null
+}
 
 export interface GameSnapshot {
   version: number
   player: PlayerState
+  activeRun: ArcadeRunState | null
 }
 
 export class GameStore {
   player: PlayerState
+  activeRun: ArcadeRunState | null = null
   private sm: StateMachine | null = null
   private listeners: (() => void)[] = []
   private snap: GameSnapshot
@@ -38,7 +55,7 @@ export class GameStore {
 
   constructor(initial?: PlayerState) {
     this.player = initial ?? loadPlayer()
-    this.snap = { version: 0, player: this.player }
+    this.snap = { version: 0, player: this.player, activeRun: null }
   }
 
   attach(sm: StateMachine): () => void {
@@ -48,18 +65,134 @@ export class GameStore {
     }
   }
 
+  get relics(): CardRelics {
+    return getCardRelics(this.player)
+  }
+
+  get isGoldenBallReady(): boolean {
+    return this.player.goldenBallCharge >= CONFIG.goldenBall.chargeTarget
+  }
+
+  get effectiveBalls(): number {
+    return this.activeRun && !this.activeRun.finished ? this.activeRun.balls : this.player.balls
+  }
+
+  get effectiveGadgets(): Partial<Record<GadgetId, number>> {
+    return this.activeRun && !this.activeRun.finished
+      ? this.activeRun.gadgets
+      : this.player.gadgets
+  }
+
+  /** 启动 20 局百珠冲榜挑战赛（独立沙盒，不影响主钱包弹珠与积分） */
+  startArcadeRun(): { ok: boolean; reason?: string } {
+    if (this.sm && this.sm.phase !== 'IDLE') {
+      return { ok: false, reason: '请完成当前回合后再进入冲榜挑战赛' }
+    }
+    this.activeRun = {
+      balls: CONFIG.arcadeRun.startBalls,
+      peakBalls: CONFIG.arcadeRun.startBalls,
+      roundsPlayed: 0,
+      maxRounds: CONFIG.arcadeRun.maxRounds,
+      wins: 0,
+      gadgets: { ...CONFIG.arcadeRun.starterGadgets },
+      machineId: this.player.activeMachine,
+      finished: false,
+      lastRecord: null
+    }
+    this.sm?.resetSessionState()
+    this.commit()
+    return { ok: true }
+  }
+
+  /** 退出/结束 20 局冲榜赛，回到常规模式 */
+  exitArcadeRun(): void {
+    this.activeRun = null
+    this.sm?.resetSessionState()
+    this.commit()
+  }
+
+  private finalizeRunIfNeeded(): void {
+    const run = this.activeRun
+    if (!run || run.finished) return
+    if (run.roundsPlayed >= run.maxRounds || run.balls < CONFIG.bet.min) {
+      run.finished = true
+      const { grade } = gradeForRunBalls(run.balls)
+      const d = new Date()
+      const dateStr = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+      const rec: ArcadeRunRecord = {
+        id: `${Date.now()}`,
+        date: dateStr,
+        finalBalls: run.balls,
+        peakBalls: run.peakBalls,
+        roundsPlayed: run.roundsPlayed,
+        wins: run.wins,
+        grade,
+        machineId: this.player.activeMachine
+      }
+      run.lastRecord = rec
+      const nextList = [...this.player.arcadeRunRecords, rec]
+        .sort((a, b) => b.finalBalls - a.finalBalls)
+        .slice(0, 5)
+      this.player.arcadeRunRecords = nextList
+    }
+  }
+
   handleSettle = (r: SettleResult, ctx: RoundContext): void => {
+    const run = this.activeRun
+    if (run && !run.finished) {
+      if (r.isDoubleRound) {
+        if (r.isWin) {
+          run.balls += r.winBalls
+          if (run.balls > run.peakBalls) run.peakBalls = run.balls
+        }
+      } else {
+        run.roundsPlayed++
+        if (r.isWin) run.wins++
+        run.balls += r.winBalls
+        if (r.refundedBalls && r.refundedBalls > 0) run.balls += r.refundedBalls
+        if (run.balls > run.peakBalls) run.peakBalls = run.balls
+        if (ctx.isGoldenBall) this.player.goldenBallCharge = 0
+        if (r.jackpotWon && r.jackpotWon > 0) {
+          this.player.jackpotPool = CONFIG.jackpot.initialBalls
+        }
+      }
+      this.finalizeRunIfNeeded()
+      this.commit()
+      return
+    }
+
+    // 常规模式入账
+    if (ctx.isGoldenBall) {
+      this.player.goldenBallCharge = 0
+    }
+    if (r.jackpotWon && r.jackpotWon > 0) {
+      this.player.jackpotPool = CONFIG.jackpot.initialBalls
+    }
     applySettle(this.player, r, ctx)
     this.commit()
   }
 
   handleBumperReward = (balls: number): void => {
+    const run = this.activeRun
+    if (run && !run.finished) {
+      run.balls += balls
+      if (run.balls > run.peakBalls) run.peakBalls = run.balls
+      this.commit()
+      return
+    }
     this.player.balls += balls
     this.commit()
   }
 
-  /** 充能满格弹珠喷泉：按获得的喷泉弹珠数同步换算积分 */
+  /** 充能满格弹珠喷泉 / FEVER 十连珠狂潮结算：按获得弹珠数同步换算积分 */
   handleBumperOverdrive = (balls: number): number => {
+    const run = this.activeRun
+    if (run && !run.finished) {
+      run.balls += balls
+      if (run.balls > run.peakBalls) run.peakBalls = run.balls
+      this.commit()
+      return 0
+    }
     const pts = Math.floor(balls / CONFIG.card.ballWinPointsDivisor)
     this.player.balls += balls
     if (pts > 0) this.player.points += pts
@@ -71,11 +204,38 @@ export class GameStore {
     if (this.sm?.ctx.isFreeRound || this.sm?.ctx.isDoubleRound) {
       return { ok: false, reason: '特殊回合无需额外投珠' }
     }
-    if (this.player.balls < n) return { ok: false, reason: '弹珠不足，可前往补给站领取' }
+    const run = this.activeRun
+    const availBalls = run && !run.finished ? run.balls : this.player.balls
+    if (availBalls < n) {
+      return {
+        ok: false,
+        reason: run ? '冲榜弹珠不足' : '弹珠不足，可前往补给站领取'
+      }
+    }
     const betTotal = this.sm?.ctx.betTotal ?? 0
     if (betTotal + n > CONFIG.bet.max) return { ok: false, reason: `单局上限 ${CONFIG.bet.max} 颗` }
     if (this.sm) this.sm.dispatch({ t: 'INSERT', n })
-    this.player.balls -= n
+
+    if (run && !run.finished) {
+      run.balls -= n
+    } else {
+      this.player.balls -= n
+    }
+
+    // NO.04 鎏金重球充能：累计投珠充能
+    const machine = getMachineDef(this.player.activeMachine)
+    if (machine.signatureFeature === 'golden_rush') {
+      this.player.goldenBallCharge = Math.min(
+        CONFIG.goldenBall.chargeTarget,
+        this.player.goldenBallCharge + n
+      )
+    }
+    // NO.07 机械翻牌 JACKPOT 大奖池：每局投注 8% 注入全局奖池（至少 +1 珠）
+    if (machine.signatureFeature === 'jackpot') {
+      const add = Math.max(1, Math.round(n * CONFIG.jackpot.contributionRate))
+      this.player.jackpotPool = Math.min(CONFIG.jackpot.maxBalls, this.player.jackpotPool + add)
+    }
+
     this.commit()
     return { ok: true }
   }
@@ -92,10 +252,16 @@ export class GameStore {
     if (!this.sm || this.sm.phase !== 'IDLE') {
       return { ok: false, reason: '当前状态无法发起翻倍挑战' }
     }
-    if (stake <= 0 || this.player.balls < stake) {
+    const run = this.activeRun
+    const avail = run && !run.finished ? run.balls : this.player.balls
+    if (stake <= 0 || avail < stake) {
       return { ok: false, reason: '弹珠不足，无法押注翻倍' }
     }
-    this.player.balls -= stake
+    if (run && !run.finished) {
+      run.balls -= stake
+    } else {
+      this.player.balls -= stake
+    }
     this.commit()
     this.sm.dispatch({ t: 'START_DOUBLE_ROUND', stake })
     return { ok: true }
@@ -116,8 +282,12 @@ export class GameStore {
     if (this.sm.ctx.isDoubleRound) {
       return { ok: false, reason: '翻倍决胜局禁止使用道具' }
     }
-    if ((this.player.gadgets[gadgetId] ?? 0) <= 0) {
-      return { ok: false, reason: '道具库存不足，可在积分黑市购买' }
+    const bag = this.effectiveGadgets
+    if ((bag[gadgetId] ?? 0) <= 0) {
+      return {
+        ok: false,
+        reason: this.activeRun ? '冲榜赛该道具已用完' : '道具库存不足，可在积分黑市购买'
+      }
     }
     if (!def.usablePhases.includes(this.sm.phase as 'READY' | 'BET_WINDOW' | 'FIRE')) {
       return { ok: false, reason: `请于「${def.timing}」激活此道具` }
@@ -129,7 +299,11 @@ export class GameStore {
       return { ok: false, reason: '所有轨道灯已全部点亮' }
     }
     this.sm.dispatch({ t: 'APPLY_GADGET', gadget: gadgetId })
-    consumeGadget(this.player, gadgetId)
+    if (this.activeRun && !this.activeRun.finished) {
+      this.activeRun.gadgets[gadgetId] = (this.activeRun.gadgets[gadgetId] ?? 1) - 1
+    } else {
+      consumeGadget(this.player, gadgetId)
+    }
     this.commit()
     return { ok: true }
   }
@@ -153,6 +327,7 @@ export class GameStore {
   }
 
   claimRescue(): boolean {
+    if (this.activeRun && !this.activeRun.finished) return false
     const ok = claimRescue(this.player)
     if (ok) this.commit()
     return ok
@@ -193,6 +368,9 @@ export class GameStore {
     }
     const ok = selectMachine(this.player, machineId)
     if (!ok) return { ok: false, reason: '请先使用积分解锁该机台' }
+    if (this.activeRun && !this.activeRun.finished) {
+      this.activeRun.machineId = machineId
+    }
     this.sm?.dispatch({ t: 'SET_MACHINE', machineId })
     this.commit()
     return { ok: true }
@@ -204,6 +382,7 @@ export class GameStore {
   }
 
   reset(): void {
+    this.activeRun = null
     this.player = createPlayer()
     this.commit()
   }
@@ -221,7 +400,11 @@ export class GameStore {
   private commit(): void {
     savePlayer(this.player)
     this.snapVersion++
-    this.snap = { version: this.snapVersion, player: this.player }
+    this.snap = {
+      version: this.snapVersion,
+      player: this.player,
+      activeRun: this.activeRun ? { ...this.activeRun, gadgets: { ...this.activeRun.gadgets } } : null
+    }
     for (let i = 0; i < this.listeners.length; i++) this.listeners[i]()
   }
 }

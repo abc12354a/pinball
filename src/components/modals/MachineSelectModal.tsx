@@ -8,6 +8,7 @@ export interface MachineSelectModalProps {
   store: GameStore
   onClose: () => void
   onMachineApplied: (machineId: MachineId) => void
+  onOpenArcadeRun: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'warn') => void
 }
 
@@ -15,6 +16,7 @@ export default function MachineSelectModal({
   store,
   onClose,
   onMachineApplied,
+  onOpenArcadeRun,
   onNotify
 }: MachineSelectModalProps) {
   const p = store.player
@@ -53,8 +55,24 @@ export default function MachineSelectModal({
       icon={<PinballLogoIcon size={18} />}
       onClose={onClose}
     >
+      <div className="list-row-card highlight">
+        <div className="row-info">
+          <div className="row-title">🏆 20 局百珠冲榜挑战赛</div>
+          <div className="row-sub">100 初始珠 · 限 20 局冲 S+ 段位排行榜（独立沙盒不花主钱包）</div>
+        </div>
+        <button
+          id="btn-open-arcade-run"
+          type="button"
+          className="btn-brass"
+          style={{ flexShrink: 0 }}
+          onClick={onOpenArcadeRun}
+        >
+          {store.activeRun && !store.activeRun.finished ? '查看进度' : '去冲榜'}
+        </button>
+      </div>
+
       <div className="hardware-label">
-        <span>每台机台拥有独立珐琅漆面、弹跳钉阵列与赔率性格</span>
+        <span>4 台机台各有独立珐琅漆面与招牌专属玩法</span>
         <span className="tabular">当前积分 {p.points}</span>
       </div>
 

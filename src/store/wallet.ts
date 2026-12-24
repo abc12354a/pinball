@@ -1,9 +1,9 @@
 import { CONFIG, getMachineDef, type CardDef, type GadgetId, type MachineId } from '../config/config'
-import type { RoundContext, SettleResult } from '../game/core/types'
+import type { CardRelics, RoundContext, SettleResult } from '../game/core/types'
 
 /**
  * 玩家钱包（纯数据，持久化由 persist.ts 承担）：
- * 弹珠余额、卡包、积分、黑科技道具背包、已解锁机台、任务成就与统计。
+ * 弹珠余额、卡包、积分、黑科技道具背包、已解锁机台、累计大奖池、鎏金球充能、20 局冲榜历史与统计。
  */
 
 export interface PlayerStats {
@@ -19,6 +19,17 @@ export interface MissionProgress {
   claimed: boolean
 }
 
+export interface ArcadeRunRecord {
+  id: string
+  date: string
+  finalBalls: number
+  peakBalls: number
+  roundsPlayed: number
+  wins: number
+  grade: 'S+' | 'S' | 'A' | 'B' | 'C'
+  machineId: MachineId
+}
+
 export interface PlayerState {
   version: 1
   balls: number
@@ -29,6 +40,12 @@ export interface PlayerState {
   unlockedMachines: MachineId[]
   /** 当前使用机台 ID */
   activeMachine: MachineId
+  /** NO.04 鎏金重球充能进度（0..150） */
+  goldenBallCharge: number
+  /** NO.07 机械翻牌累计大奖池珠数 */
+  jackpotPool: number
+  /** 20 局百珠冲榜挑战赛历史前 5 战绩 */
+  arcadeRunRecords: ArcadeRunRecord[]
   unlockedSkins: string[]
   activeSkin: string
   dailyMissions: Record<string, MissionProgress>
@@ -37,6 +54,27 @@ export interface PlayerState {
   dailyRescuesLeft: number
   title: string
   stats: PlayerStats
+}
+
+/** 计算已点亮稀有图鉴对应的永久被动光环 */
+export function getCardRelics(p: Pick<PlayerState, 'cards'>): CardRelics {
+  return {
+    wideGate: (p.cards['lucky'] ?? 0) > 0,
+    fastOverdrive: (p.cards['epic'] ?? 0) > 0,
+    koiAura: (p.cards['legend'] ?? 0) > 0
+  }
+}
+
+export function gradeForRunBalls(finalBalls: number): {
+  grade: 'S+' | 'S' | 'A' | 'B' | 'C'
+  title: string
+} {
+  for (const tier of CONFIG.arcadeRun.grades) {
+    if (finalBalls >= tier.minBalls) {
+      return { grade: tier.grade, title: tier.title }
+    }
+  }
+  return { grade: 'C', title: '见习挑战者' }
 }
 
 function getTodayString(): string {
@@ -63,6 +101,9 @@ export function createPlayer(): PlayerState {
     gadgets: { ...CONFIG.wallet.initialGadgets },
     unlockedMachines: ['classic'],
     activeMachine: 'classic',
+    goldenBallCharge: 0,
+    jackpotPool: CONFIG.jackpot.initialBalls,
+    arcadeRunRecords: [],
     unlockedSkins: ['default'],
     activeSkin: 'default',
     dailyMissions: initialMissions,

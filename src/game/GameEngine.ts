@@ -1,24 +1,33 @@
-import { CONFIG, getMachineDef, type MachineId } from '../config/config'
+import { CONFIG, getMachineDef, type MachineId, type ModifierId } from '../config/config'
 import { StateMachine } from './core/stateMachine'
 import { createRng } from './core/rng'
-import type { Phase, RoundContext, SettleResult } from './core/types'
+import type { CardRelics, Phase, RoundContext, SettleResult } from './core/types'
 import { PlinkoWorld } from './physics/world'
-import { createBoard, type BoardLayout } from './render/board'
+import { createBoard, laneCenterX, laneIndexOf, type BoardLayout } from './render/board'
 import { Renderer } from './render/renderer'
 import { soundManager } from '../audio/soundManager'
 
 /**
  * GameEngine —— 原生 Web Canvas 2D 引擎粘合层：
- * 状态机 + 120Hz 双球纯物理 + 顶部滑动奖励门（Bonus Gate）+ 多机台热切换 + 充能喷泉。
+ * 状态机 + 120Hz 双球 & 10 球狂潮纯物理 + 听牌慢动作 + 赏金电弧钉 + 双滑动奖励门 + 4 机台热切换。
  */
 
 export interface EngineHooks {
   onSettle?: (result: SettleResult, ctx: RoundContext) => void
   onBumperReward?: (balls: number) => void
   onBumperOverdrive?: (balls: number) => void
+  onBountyPegReward?: (balls: number, totalHits: number) => void
   onOverload?: (mult: number) => void
+  onModifierRolled?: (modifierId: ModifierId) => void
   onGateHit?: () => void
+  onJackpotWon?: (poolBalls: number) => void
+  onRushStart?: () => void
+  onRushComplete?: (totalBalls: number, hitCount: number) => void
   onRoundComplete?: (lastSettle: SettleResult | null, ctx: RoundContext) => void
+  getRelics?: () => CardRelics
+  isGoldenBallReady?: () => boolean
+  getGoldenCharge?: () => number
+  getJackpotPool?: () => number
   initialMachine?: MachineId
 }
 
@@ -26,6 +35,7 @@ const CHARGE_PERIOD_MS = 1600
 const SETTLE_WIN_MS = 1550
 const SETTLE_LOSE_MS = 900
 const MAX_FRAME_DT_MS = 50
+const REACH_TIME_SCALE = 0.38
 
 export class GameEngine {
   readonly sm: StateMachine
@@ -42,6 +52,7 @@ export class GameEngine {
   private power = 0.5
   private settleDoneAt = 0
   private lastRollTickAt = 0
+  private lastReachBeatAt = 0
   private prevPhase: Phase = 'IDLE'
   private pausedAt = 0
   private hooks: EngineHooks
@@ -49,11 +60,18 @@ export class GameEngine {
   private cssH = 560
   private physW = 0
   private physH = 0
-  /** 顶部滑动奖励门巡航相位 & 本局单球/副球触发标记 */
+  /** 顶部滑动奖励门（支持 NO.13 双门齐开） */
   private gatePhase = 0
   private gateX = 187.5
-  private primaryGateChecked = false
-  private companionGateChecked = false
+  private secondGateX = 187.5
+  private primaryGate1Checked = false
+  private primaryGate2Checked = false
+  private companionGate1Checked = false
+  private companionGate2Checked = false
+  /** NO.04 FEVER 十连珠狂潮统计 */
+  private rushHitCount = 0
+  private rushTotalBalls = 0
+  private pendingRush = false
   private pendingComplete: {
     settle: SettleResult | null
     wasFree: boolean
@@ -83,7 +101,11 @@ export class GameEngine {
     this.world = new PlinkoWorld(this.layout)
     this.sm = new StateMachine({
       rng: this.rng,
-      initialMachine
+      initialMachine,
+      getRelics: hooks.getRelics,
+      isGoldenBallReady: hooks.isGoldenBallReady,
+      getJackpotPool: hooks.getJackpotPool,
+      getBountyCandidates: () => this.computeBountyCandidates()
     })
     this.renderer = new Renderer(ctx2d, this.layout, this.world, this.sm)
 
@@ -96,12 +118,52 @@ export class GameEngine {
     })
   }
 
+  get isRushActive(): boolean {
+    return this.world.isRushActive || this.pendingRush
+  }
+
+  private computeBountyCandidates(): number[] {
+    const L = this.layout
+    const out: number[] = []
+    for (let i = 0; i < L.pegCount; i++) {
+      const py = L.pegs[i * 3 + 1]
+      if (
+        py > L.pegFieldTop + 25 &&
+        py < L.pegFieldBottom - 25 &&
+        !L.bumperIndices.includes(i)
+      ) {
+        out.push(i)
+      }
+    }
+    return out
+  }
+
   private bindWorldHooks(): void {
-    this.world.onPegHit = (x, y, nx, ny, depthRatio, speed) => {
+    this.world.onPegHit = (x, y, nx, ny, depthRatio, speed, pegIndex) => {
       const impactTrauma = Math.min(0.32, 0.07 + speed * 0.00028)
       this.renderer.shake.addTrauma(impactTrauma)
       this.renderer.particles.spark(x, y, nx, ny, 4)
       soundManager.playBounce(depthRatio)
+
+      // NO.09 / NO.13 赏金电弧钉实时撞击奖励
+      if (
+        pegIndex >= 0 &&
+        this.sm.phase === 'PHYSICS' &&
+        this.sm.ctx.bountyPegIndices.includes(pegIndex) &&
+        !this.sm.ctx.bountyPegHits.includes(pegIndex)
+      ) {
+        this.sm.dispatch({ t: 'BOUNTY_PEG_HIT', pegIndex })
+        const reward =
+          this.sm.ctx.activeModifier === 'bounty_storm'
+            ? CONFIG.bountyPegs.stormHitRewardBalls
+            : CONFIG.bountyPegs.hitRewardBalls
+        const px = this.layout.pegs[pegIndex * 3]
+        const py = this.layout.pegs[pegIndex * 3 + 1]
+        const hits = this.sm.ctx.bountyPegHits.length
+        this.renderer.celebrateBountyPeg(px, py, reward, hits)
+        soundManager.playElectricZap()
+        this.hooks.onBountyPegReward?.(reward, hits)
+      }
     }
 
     this.world.onBumperHit = (index) => {
@@ -110,9 +172,13 @@ export class GameEngine {
       const py = this.layout.pegs[index * 3 + 1]
       this.renderer.celebrateBumper(px, py)
       soundManager.playBumper()
-      this.hooks.onBumperReward?.(CONFIG.bumpers.rewardBalls)
+      const reward =
+        this.sm.ctx.activeModifier === 'bumper_frenzy'
+          ? CONFIG.bumpers.rewardBalls * 3
+          : CONFIG.bumpers.rewardBalls
+      this.hooks.onBumperReward?.(reward)
 
-      if (this.sm.ctx.bumperCharge >= CONFIG.bumpers.chargeTarget) {
+      if (this.sm.ctx.bumperCharge >= this.sm.bumperChargeTarget) {
         this.sm.resetBumperCharge()
         const bonus = this.sm.machineDef.overdriveRewardBalls
         this.renderer.celebrateOverdrive(bonus)
@@ -126,6 +192,28 @@ export class GameEngine {
       if (this.sm.phase === 'PHYSICS') {
         this.sm.dispatch({ t: 'LANDED', lane, companionLane })
       }
+    }
+
+    this.world.onRushBallLanded = (lane, bx, by) => {
+      if (CONFIG.feverRush.litLanes.includes(lane)) {
+        this.rushHitCount++
+        this.rushTotalBalls += CONFIG.feverRush.rewardPerHit
+        this.renderer.celebrateRushHit(bx, by, CONFIG.feverRush.rewardPerHit)
+        soundManager.playCoin()
+      }
+    }
+
+    this.world.onRushComplete = () => {
+      this.pendingRush = false
+      const total = this.rushTotalBalls
+      const hits = this.rushHitCount
+      this.rushTotalBalls = 0
+      this.rushHitCount = 0
+      if (total > 0) {
+        soundManager.playWin()
+        soundManager.playPayoutStream(10)
+      }
+      this.hooks.onRushComplete?.(total, hits)
     }
   }
 
@@ -197,6 +285,7 @@ export class GameEngine {
   }
 
   handleChargeStart(): void {
+    if (this.isRushActive) return
     if (this.sm.phase === 'FIRE' || this.sm.phase === 'BET_WINDOW') {
       if (!this.sm.ctx.charging) {
         this.sm.dispatch({ t: 'CHARGE_START' })
@@ -221,6 +310,7 @@ export class GameEngine {
   }
 
   launchWithPower(power: number): void {
+    if (this.isRushActive) return
     if (this.sm.phase === 'FIRE' || this.sm.phase === 'BET_WINDOW') {
       this.renderer.externalCharging = false
       this.power = Math.max(0.1, Math.min(1, power))
@@ -246,52 +336,108 @@ export class GameEngine {
     return Math.max(0, Math.min(1, ph <= 1 ? ph : 2 - ph))
   }
 
-  /** 推进顶部滑动奖励门并检测主球/副球是否穿越门框 */
+  /** 推进顶部滑动奖励门（含 R 光环加宽 +15% 与 NO.13 双门齐开）并检测过门 */
   private updateBonusGate(dtSec: number): void {
     const L = this.layout
-    const halfGate = CONFIG.bonusGate.width / 2
-    const minX = L.lanes.left + L.lanes.width + halfGate + 10
-    const maxX = L.lanes.left + L.lanes.width * (L.lanes.count - 1) - halfGate - 10
+    const wideBoost = this.sm.relics.wideGate ? CONFIG.relics.luckyGateWidthBoost : 1
+    const gateW = CONFIG.bonusGate.width * wideBoost
+    const halfGate = gateW / 2
+    const minX = L.lanes.left + L.lanes.width + halfGate + 8
+    const maxX = L.lanes.left + L.lanes.width * (L.lanes.count - 1) - halfGate - 8
     const midX = (minX + maxX) * 0.5
-    const amp = (maxX - minX) * 0.5
+    const amp = Math.max(10, (maxX - minX) * 0.5)
 
     this.gatePhase += CONFIG.bonusGate.speedRad * dtSec
     this.gateX = midX + Math.sin(this.gatePhase) * amp
+    this.secondGateX = midX - Math.sin(this.gatePhase) * amp
+
+    const dualGate = this.sm.ctx.activeModifier === 'dual_gate'
+    this.renderer.gateWidth = gateW
     this.renderer.gateX = this.gateX
+    this.renderer.dualGateActive = dualGate
+    this.renderer.secondGateX = this.secondGateX
 
     if (this.sm.phase !== 'PHYSICS' || this.sm.ctx.isDoubleRound) return
 
     const hitSpan = halfGate + L.ballRadius * 0.4
-    // 主球过门判定（一次下落最多触发一次）
-    if (!this.primaryGateChecked && this.world.state === 'flying' && this.world.by >= L.gateY) {
-      this.primaryGateChecked = true
+    // 主球穿过门 1 / 门 2
+    if (!this.primaryGate1Checked && this.world.state === 'flying' && this.world.by >= L.gateY) {
+      this.primaryGate1Checked = true
       if (Math.abs(this.world.bx - this.gateX) <= hitSpan) {
-        this.triggerGateReward()
+        this.triggerGateReward(this.gateX)
       }
     }
-    // 副球过门判定
-    const comp = this.world.companion
     if (
-      !this.companionGateChecked &&
-      comp &&
-      comp.delay <= 0 &&
-      comp.state === 'flying' &&
-      comp.by >= L.gateY
+      dualGate &&
+      !this.primaryGate2Checked &&
+      this.world.state === 'flying' &&
+      this.world.by >= L.gateY + 26
     ) {
-      this.companionGateChecked = true
-      if (Math.abs(comp.bx - this.gateX) <= hitSpan) {
-        this.triggerGateReward()
+      this.primaryGate2Checked = true
+      if (Math.abs(this.world.bx - this.secondGateX) <= hitSpan) {
+        this.triggerGateReward(this.secondGateX, L.gateY + 26)
+      }
+    }
+    // 副球穿过门 1 / 门 2
+    const comp = this.world.companion
+    if (comp && comp.delay <= 0 && comp.state === 'flying') {
+      if (!this.companionGate1Checked && comp.by >= L.gateY) {
+        this.companionGate1Checked = true
+        if (Math.abs(comp.bx - this.gateX) <= hitSpan) {
+          this.triggerGateReward(this.gateX)
+        }
+      }
+      if (dualGate && !this.companionGate2Checked && comp.by >= L.gateY + 26) {
+        this.companionGate2Checked = true
+        if (Math.abs(comp.bx - this.secondGateX) <= hitSpan) {
+          this.triggerGateReward(this.secondGateX, L.gateY + 26)
+        }
       }
     }
   }
 
-  private triggerGateReward(): void {
+  private triggerGateReward(gx: number, gy: number = this.layout.gateY): void {
     this.sm.dispatch({ t: 'GATE_HIT' })
     const label = `奖励门 +${CONFIG.bonusGate.multBonus}×!`
-    this.renderer.celebrateGate(this.gateX, this.layout.gateY, label)
+    this.renderer.celebrateGate(gx, gy, label)
     soundManager.playBumper()
     soundManager.playCoin()
     this.hooks.onGateHit?.()
+  }
+
+  /** 判断当前帧是否进入「听牌慢动作（Reach Time）」聚光灯悬念区间 */
+  private evaluateReachSlowMo(now: number): number {
+    const ctx = this.sm.ctx
+    const L = this.layout
+    const highStakes =
+      this.sm.phase === 'PHYSICS' &&
+      this.world.state === 'flying' &&
+      (ctx.isDoubleRound || ctx.isGoldenBall || (ctx.litLanes.length <= 2 && ctx.mult >= 8))
+
+    if (!highStakes) {
+      this.renderer.reachIntensity = Math.max(0, this.renderer.reachIntensity - 0.12)
+      return 1
+    }
+
+    const inTensionZone = this.world.by >= L.lanes.top - 96 && this.world.by < L.lanes.landY - 2
+    const curLane = laneIndexOf(L, this.world.bx)
+    const nearLit = ctx.litLanes.some((l) => Math.abs(l - curLane) <= 1)
+
+    if (inTensionZone && nearLit) {
+      this.renderer.reachIntensity = Math.min(1, this.renderer.reachIntensity + 0.14)
+      const nearestLit = ctx.litLanes.reduce((best, l) =>
+        Math.abs(l - curLane) < Math.abs(best - curLane) ? l : best
+      )
+      this.renderer.reachTargetX = laneCenterX(L, nearestLit)
+      if (now - this.lastReachBeatAt >= 360) {
+        this.lastReachBeatAt = now
+        soundManager.playReachBeat()
+      }
+      return REACH_TIME_SCALE
+    }
+
+    this.renderer.reachIntensity = Math.max(0, this.renderer.reachIntensity - 0.12)
+    return 1
   }
 
   private frame(dtMs: number): void {
@@ -312,8 +458,9 @@ export class GameEngine {
       this.sm.dispatch({ t: 'SETTLE_DONE' })
     }
 
+    const timeScale = this.evaluateReachSlowMo(now)
     const fixedMs = CONFIG.physics.fixedDt * 1000
-    this.acc = Math.min(this.acc + dtMs, fixedMs * CONFIG.physics.maxSubSteps)
+    this.acc = Math.min(this.acc + dtMs * timeScale, fixedMs * CONFIG.physics.maxSubSteps)
     let steps = 0
     while (this.acc >= fixedMs && steps < CONFIG.physics.maxSubSteps) {
       this.world.step(CONFIG.physics.fixedDt)
@@ -321,7 +468,12 @@ export class GameEngine {
       steps++
     }
 
-    this.updateBonusGate(dtSec)
+    this.updateBonusGate(dtSec * timeScale)
+
+    // 同步持久态数字给盘面渲染（JACKPOT 奖池 / 金球充能 / SSR 锦鲤光环）
+    this.renderer.jackpotPool = this.hooks.getJackpotPool?.() ?? CONFIG.jackpot.initialBalls
+    this.renderer.goldenCharge = this.hooks.getGoldenCharge?.() ?? 0
+    this.renderer.koiAuraActive = this.sm.relics.koiAura
 
     if (this.sm.ctx.charging) {
       this.renderer.chargePower = this.chargePowerNow()
@@ -338,6 +490,9 @@ export class GameEngine {
 
     if (phase === 'ROLL_MULT') {
       this.lastRollTickAt = 0
+      if (ctx.activeModifier) {
+        this.hooks.onModifierRolled?.(ctx.activeModifier)
+      }
     }
 
     if (phase === 'BET_WINDOW' && prev === 'ROLL_MULT') {
@@ -349,8 +504,11 @@ export class GameEngine {
 
     if (phase === 'PHYSICS') {
       soundManager.playLaunch()
-      this.primaryGateChecked = false
-      this.companionGateChecked = false
+      this.primaryGate1Checked = false
+      this.primaryGate2Checked = false
+      this.companionGate1Checked = false
+      this.companionGate2Checked = false
+      this.lastReachBeatAt = 0
       this.world.setTargetLane(ctx.targetLane)
       this.world.setCompanionTargetLane(ctx.companionTargetLane)
       this.world.launch(this.power)
@@ -359,10 +517,14 @@ export class GameEngine {
 
     if (phase === 'SETTLE') {
       const r = ctx.lastSettle
+      this.renderer.reachIntensity = 0
       this.pendingComplete = {
         settle: r,
         wasFree: ctx.isFreeRound,
         wasDouble: ctx.isDoubleRound
+      }
+      if (r && r.feverRushTriggered) {
+        this.pendingRush = true
       }
       if (r && r.isWin) {
         const winLane =
@@ -371,17 +533,31 @@ export class GameEngine {
             : ctx.companionTargetLane >= 0
               ? ctx.companionTargetLane
               : ctx.targetLane
-        const customLabel = r.isDoubleRound
-          ? `翻倍成功 +${r.winBalls} 珠!`
-          : r.doubleHit
-            ? `双星暴击 +${r.winBalls} 珠!`
-            : undefined
+        const customLabel = r.jackpotWon
+          ? `JACKPOT 爆池 +${r.winBalls} 珠!`
+          : r.isDoubleRound
+            ? `翻倍成功 +${r.winBalls} 珠!`
+            : r.goldenBallHit
+              ? `鎏金暴击 +${r.winBalls} 珠!`
+              : r.doubleHit
+                ? `双星暴击 +${r.winBalls} 珠!`
+                : undefined
         this.renderer.celebrate(winLane, r.winBalls, customLabel)
-        soundManager.playWin()
+        if (r.jackpotWon) {
+          soundManager.playJackpotSiren()
+          this.hooks.onJackpotWon?.(r.jackpotWon)
+        } else {
+          soundManager.playWin()
+        }
         if (r.winBalls > 0) {
           soundManager.playPayoutStream(Math.min(10, Math.max(3, Math.floor(r.winBalls / 5))))
         }
-        if (ctx.feverActive || r.doubleHit || r.isDoubleRound) soundManager.playFever()
+        if (ctx.feverActive || r.doubleHit || r.isDoubleRound || r.goldenBallHit) {
+          soundManager.playFever()
+        }
+      } else if (r && r.bountyComboTriggered) {
+        this.renderer.celebrate(ctx.targetLane, r.winBalls, `电弧三连炸 +${r.winBalls} 珠!`)
+        soundManager.playFever()
       } else if (r && r.collectorSlotHit) {
         this.renderer.celebrateCollectorSlot(ctx.targetLane)
         soundManager.playCardFlip()
@@ -390,13 +566,22 @@ export class GameEngine {
         soundManager.playCoin()
       }
       if (this.hooks.onSettle && r) this.hooks.onSettle(r, ctx)
-      const dur = r && r.isWin ? SETTLE_WIN_MS : SETTLE_LOSE_MS
+      const dur = r && (r.isWin || r.bountyComboTriggered) ? SETTLE_WIN_MS : SETTLE_LOSE_MS
       this.settleDoneAt = Date.now() + dur
       return
     }
 
     if (phase === 'IDLE' && prev !== 'IDLE') {
       this.world.reset()
+      if (this.pendingRush) {
+        this.rushHitCount = 0
+        this.rushTotalBalls = 0
+        this.pendingComplete = null
+        this.world.launchRush(CONFIG.feverRush.ballCount)
+        soundManager.playFever()
+        this.hooks.onRushStart?.()
+        return
+      }
       if (this.pendingComplete) {
         const snap = this.pendingComplete
         this.pendingComplete = null

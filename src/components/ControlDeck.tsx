@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { CONFIG, type GadgetId } from '../config/config'
+import { CONFIG, type GadgetId, type ModifierId } from '../config/config'
 import type { Phase, SettleResult } from '../game/core/types'
 import { soundManager } from '../audio/soundManager'
 import { BoltIcon, FlameIcon, SparkleIcon } from './Icons'
@@ -26,6 +26,9 @@ export interface ControlDeckProps {
   comboCount: number
   isFreeRound: boolean
   isDoubleRound: boolean
+  isGoldenBall: boolean
+  activeModifier: ModifierId | null
+  isRushActive: boolean
   gadgetsOwned: Partial<Record<GadgetId, number>>
   activeGadgets: GadgetId[]
   lastSettle: SettleResult | null
@@ -50,6 +53,9 @@ export default function ControlDeck({
   comboCount,
   isFreeRound,
   isDoubleRound,
+  isGoldenBall,
+  activeModifier,
+  isRushActive,
   gadgetsOwned,
   activeGadgets,
   lastSettle,
@@ -81,12 +87,14 @@ export default function ControlDeck({
   }, [phase, windowEndTs])
 
   const canInsert =
+    !isRushActive &&
     !isFreeRound &&
     !isDoubleRound &&
     (phase === 'IDLE' || phase === 'READY' || phase === 'BET_WINDOW')
-  const isFirePhase = phase === 'FIRE' || phase === 'BET_WINDOW'
-  const isIdleQuick = phase === 'IDLE' && betTotal === 0
+  const isFirePhase = !isRushActive && (phase === 'FIRE' || phase === 'BET_WINDOW')
+  const isIdleQuick = !isRushActive && phase === 'IDLE' && betTotal === 0
   const remainingMax = Math.max(0, CONFIG.bet.max - betTotal)
+  const modDef = activeModifier ? CONFIG.modifiers.find((x) => x.id === activeModifier) : null
 
   const handleChip = (n: number) => {
     if (!canInsert || remainingMax <= 0) return
@@ -119,7 +127,7 @@ export default function ControlDeck({
   }
 
   const handleHeroClick = () => {
-    if (isFirePhase) return
+    if (isFirePhase || isRushActive) return
     if (isIdleQuick) {
       onQuickPlay()
       return
@@ -132,15 +140,20 @@ export default function ControlDeck({
 
   let heroClass = 'busy'
   let heroLabel = '运行中…'
-  if (isFirePhase) {
+  if (isRushActive) {
+    heroClass = 'busy'
+    heroLabel = '⚡ FEVER 十连珠狂潮中…'
+  } else if (isFirePhase) {
     heroClass = holdingFire ? 'fire charging' : 'fire'
     heroLabel = holdingFire
       ? '松手发射母球'
       : isDoubleRound
         ? '⚡ 发射闪电决胜球 (50% 翻倍)'
-        : activeGadgets.includes('twin_ball')
-          ? '按住蓄力 / 点按双球齐发'
-          : '按住蓄力 / 点按发射'
+        : isGoldenBall
+          ? '★ 发射鎏金重球 (命中 1.5× + 必出卡)'
+          : activeGadgets.includes('twin_ball')
+            ? '按住蓄力 / 点按双球齐发'
+            : '按住蓄力 / 点按发射'
   } else if (canStart) {
     heroClass = 'start'
     heroLabel = '开始摇倍 · START'
@@ -164,15 +177,27 @@ export default function ControlDeck({
         <div className="oled-header">
           <span className="oled-phase">
             <span className={`oled-dot ${dotClass}`} />
-            {isDoubleRound
-              ? '闪电翻倍局 · 6 灯亮起 (50% 翻倍)'
-              : isFreeRound
-                ? '免费盲盒奇遇局 · 0 成本发射'
-                : PHASE_COPY[phase]}
+            {isRushActive
+              ? 'FEVER RUSH · 10 颗纯物理钢珠乱舞中！'
+              : isDoubleRound
+                ? '闪电翻倍局 · 6 灯亮起 (50% 翻倍)'
+                : isFreeRound
+                  ? '免费盲盒奇遇局 · 0 成本发射'
+                  : modDef
+                    ? `词条【${modDef.name}】· ${modDef.badge}`
+                    : PHASE_COPY[phase]}
           </span>
-          {isDoubleRound ? (
+          {isRushActive ? (
+            <span className="live-chip fever">
+              <FlameIcon size={11} /> 10 球狂潮
+            </span>
+          ) : isDoubleRound ? (
             <span className="live-chip fever">
               <FlameIcon size={11} /> 2× 决胜
+            </span>
+          ) : isGoldenBall ? (
+            <span className="live-chip fever">
+              <SparkleIcon size={11} /> 鎏金 1.5×
             </span>
           ) : isFreeRound ? (
             <span className="live-chip card">
@@ -220,12 +245,20 @@ export default function ControlDeck({
             lastSettle?.isWin && (phase === 'IDLE' || phase === 'SETTLE') ? 'win' : ''
           }`}
         >
-          {mult > 0 && (phase === 'BET_WINDOW' || phase === 'FIRE' || phase === 'PHYSICS') ? (
+          {isRushActive ? (
+            <span style={{ color: 'var(--marigold-bright)' }}>
+              每颗钢珠落入亮灯轨道即刻 +5 珠，零引导纯物理弹跳！
+            </span>
+          ) : mult > 0 && (phase === 'BET_WINDOW' || phase === 'FIRE' || phase === 'PHYSICS') ? (
             <span style={{ color: 'var(--marigold-bright)' }}>
               {isDoubleRound
                 ? `命中任一亮灯直接翻倍至 +${betTotal * 2} 珠`
-                : `本局命中预计退珠 +${betTotal * mult} 颗${
-                    activeGadgets.includes('twin_ball') ? '（双中 1.5×）' : ''
+                : `本局命中预计退珠 +${Math.round(betTotal * mult * (isGoldenBall ? CONFIG.goldenBall.winMult : 1))} 颗${
+                    isGoldenBall
+                      ? '（鎏金 1.5× + 保底出卡）'
+                      : activeGadgets.includes('twin_ball')
+                        ? '（双中 1.5×）'
+                        : ''
                   }`}
             </span>
           ) : lastSettle ? (
@@ -240,10 +273,21 @@ export default function ControlDeck({
               )
             ) : lastSettle.isWin ? (
               <span>
-                {lastSettle.doubleHit ? '双星暴击！' : '命中亮灯！'}
+                {lastSettle.jackpotWon
+                  ? `JACKPOT 爆池(${lastSettle.jackpotWon})！`
+                  : lastSettle.goldenBallHit
+                    ? '鎏金重球暴击！'
+                    : lastSettle.doubleHit
+                      ? '双星暴击！'
+                      : '命中亮灯！'}
                 {lastSettle.winBalls > 0 ? ` +${lastSettle.winBalls} 珠` : ''}
                 {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
                 {lastSettle.cards > 0 ? ` · ${lastSettle.cards} 图鉴卡` : ''}
+              </span>
+            ) : lastSettle.bountyComboTriggered ? (
+              <span style={{ color: '#7dd3fc' }}>
+                电弧三连炸！+{lastSettle.winBalls} 珠
+                {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
               </span>
             ) : lastSettle.collectorSlotHit ? (
               <span style={{ color: '#45d4a3' }}>翡翠抽卡槽触发！额外收获 1 张图鉴卡</span>

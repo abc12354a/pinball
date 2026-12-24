@@ -291,4 +291,136 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     expect(sm.ctx.lastSettle?.winPoints).toBe(0)
     expect(sm.ctx.lastSettle?.totalPoints).toBe(0)
   })
+
+  it('第三期：NO.04 鎏金重球（1.5× 暴击 + 保底出卡）与 10 球纯物理 FEVER RUSH', () => {
+    const clock = { t: 1000 }
+    const sm = new StateMachine({
+      rng: mulberry32(404),
+      now: () => clock.t,
+      isGoldenBallReady: () => true
+    })
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    expect(sm.ctx.isGoldenBall).toBe(true)
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.55 })
+    const lit = sm.ctx.litLanes[0]
+    sm.ctx.targetLane = lit
+    sm.dispatch({ t: 'LANDED', lane: lit })
+    expect(sm.ctx.lastSettle?.goldenBallHit).toBe(true)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(Math.round(10 * sm.ctx.mult * CONFIG.goldenBall.winMult))
+    expect(sm.ctx.lastSettle?.cards).toBeGreaterThanOrEqual(1)
+
+    // 10 球纯物理 FEVER RUSH 全程自然落道不卡死
+    const layout = createBoard()
+    const world = new PlinkoWorld(layout)
+    let landedCount = 0
+    let finished = false
+    world.onRushBallLanded = () => {
+      landedCount++
+    }
+    world.onRushComplete = () => {
+      finished = true
+    }
+    world.launchRush(10)
+    expect(world.isRushActive).toBe(true)
+    for (let s = 0; s < 5000 && !finished; s++) {
+      world.step(1 / 120)
+    }
+    expect(finished).toBe(true)
+    expect(landedCount).toBe(10)
+    expect(world.isRushActive).toBe(false)
+  })
+
+  it('第三期：NO.07 累计 JACKPOT 大奖池（单灯高倍 + 穿奖励门 + 命中爆池）', () => {
+    const clock = { t: 1000 }
+    const sm = new StateMachine({
+      rng: mulberry32(707),
+      initialMachine: 'highroller',
+      now: () => clock.t,
+      getJackpotPool: () => 520
+    })
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    // 模拟单灯 16× 高倍档
+    sm.ctx.baseMult = 16
+    sm.ctx.mult = 16
+    sm.ctx.litLanes = [1]
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.5 })
+    sm.dispatch({ t: 'GATE_HIT' }) // 穿奖励门 → 18×
+    sm.ctx.targetLane = 1
+    sm.dispatch({ t: 'LANDED', lane: 1 })
+    expect(sm.ctx.lastSettle?.jackpotWon).toBe(520)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(10 * 18 + 520)
+    expect(sm.ctx.lastSettle?.totalPoints).toBe(
+      Math.floor((10 * 18 + 520) / CONFIG.card.ballWinPointsDivisor)
+    )
+  })
+
+  it('第三期：NO.09 赏金电弧钉三连撞引爆 +15 珠 & 赠卡，且积分按退珠换算', () => {
+    const clock = { t: 1000 }
+    const sm = new StateMachine({
+      rng: mulberry32(909),
+      initialMachine: 'collector',
+      now: () => clock.t
+    })
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    expect(sm.ctx.bountyPegIndices.length).toBe(CONFIG.bountyPegs.count)
+    clock.t += CONFIG.mult.rollAnimMs + 5
+    sm.tick()
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.5 })
+    for (const peg of sm.ctx.bountyPegIndices) {
+      sm.dispatch({ t: 'BOUNTY_PEG_HIT', pegIndex: peg })
+    }
+    const unlit = [2, 3, 4, 5, 6, 7, 8, 9].find((l) => !sm.ctx.litLanes.includes(l))!
+    sm.ctx.targetLane = unlit
+    sm.dispatch({ t: 'LANDED', lane: unlit })
+    expect(sm.ctx.lastSettle?.bountyComboTriggered).toBe(true)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(CONFIG.bountyPegs.comboBonusBalls)
+    expect(sm.ctx.lastSettle?.cards).toBe(1)
+    expect(sm.ctx.lastSettle?.totalPoints).toBe(1)
+  })
+
+  it('第三期：NO.13 命运改装机随机词条 + 稀有图鉴永久光环 + 20 局冲榜赛沙盒隔离', async () => {
+    const { GameStore } = await import('../../../store/gameStore')
+    const p = createPlayer()
+    p.cards['lucky'] = 1
+    p.cards['epic'] = 1
+    p.cards['legend'] = 1
+    p.points = 100
+    const store = new GameStore(p)
+    expect(store.relics).toEqual({ wideGate: true, fastOverdrive: true, koiAura: true })
+
+    // 解锁 NO.13 命运改装机
+    expect(store.unlockMachine('chaos').ok).toBe(true)
+    const clock = { t: 1000 }
+    const sm = new StateMachine({
+      rng: mulberry32(1313),
+      initialMachine: 'chaos',
+      now: () => clock.t,
+      getRelics: () => store.relics
+    })
+    store.attach(sm)
+    // SR 光环使充能目标 5 → 4
+    expect(sm.bumperChargeTarget).toBe(4)
+
+    // 开启 20 局冲榜赛，主钱包余额不受影响
+    const mainBallsBefore = store.player.balls
+    expect(store.startArcadeRun().ok).toBe(true)
+    expect(store.effectiveBalls).toBe(CONFIG.arcadeRun.startBalls)
+    expect(store.insert(10).ok).toBe(true)
+    expect(store.effectiveBalls).toBe(90)
+    expect(store.player.balls).toBe(mainBallsBefore)
+
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    expect(sm.ctx.activeModifier).not.toBeNull()
+    expect(CONFIG.modifiers.some((m) => m.id === sm.ctx.activeModifier)).toBe(true)
+  })
 })

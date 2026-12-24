@@ -62,10 +62,10 @@ export default function SettingsModal({
         <div className="list-stack">
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
             <div className="row-title">
-              1. 当前机台赔率表（{machine.code} · {machine.name}）
+              1. 4 大特色实体机台（当前：{machine.code} · {machine.name}）
             </div>
             <div className="row-sub">
-              单局 5 颗起投、上限 50 颗。点击顶栏左上角机台徽章可切换 NO.04 均衡机 / NO.07 狂暴高倍机（最高 20× + 4 颗弹跳钉）/ NO.09 集卡专机（双翡翠抽卡槽）！
+              点击左上角机台徽标可切换：NO.04 经典机（鎏金重球 + FEVER 十连珠狂潮）、NO.07 狂暴高倍机（4×–20× + 累计 JACKPOT 大奖池）、NO.09 集卡专机（双翡翠槽 + 赏金电弧钉）、NO.13 命运改装机（每局随机 Roguelike 词条）！
             </div>
             <div className="paytable-row">
               {machine.multLevels.map((m) => (
@@ -80,23 +80,23 @@ export default function SettingsModal({
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">2. 顶部滑动奖励门（Bonus Gate）& 充能喷泉</div>
+            <div className="row-title">2. 顶部滑动奖励门、听牌慢动作 & 充能喷泉</div>
             <div className="row-sub">
-              钉阵上方有一道持续巡航的发光黄铜奖励门，看准时机发射让母球穿过即可即时追加 +2× 倍数！撞击红白金弹跳钉 5 次引爆【充能喷泉 +{machine.overdriveRewardBalls} 珠】。
+              看准时机穿门即时 +2×（NO.13 双门齐开可连穿 +4×）；高倍单灯 / 翻倍 / 鎏金球逼近底部亮灯轨道时触发电影级 0.38× 听牌慢动作特写！撞击弹跳钉满格引爆【充能喷泉 +{machine.overdriveRewardBalls} 珠】。
             </div>
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">3. 老板暗箱免费局与中奖翻倍挑战</div>
+            <div className="row-title">3. 20 局百珠冲榜挑战赛 & 免费盲盒 / 翻倍局</div>
             <div className="row-sub">
-              连续 3 局未中后有概率触发【老板暗箱盲盒局】（连黑 5 局必出），3 选 1 抽取 5–50 颗免费筹码 0 成本发射！单局赢得 ≥ 25 珠还可选择【翻倍闪电球】（12 轨亮 6 灯，50% 胜率直接翻倍）。
+              机台陈列室可开启【20 局冲榜挑战赛】（独立 100 珠沙盒冲 S+ 排行榜）；连黑 3–5 局触发【老板暗箱免费盲盒局】，单局赢 ≥ 25 珠可搏【翻倍闪电球】。
             </div>
           </div>
 
           <div className="list-row-card" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div className="row-title">4. 积分与稀有图鉴卡规则</div>
+            <div className="row-title">4. 纯弹珠换积分 & 稀有图鉴永久光环</div>
             <div className="row-sub">
-              积分严格只根据获得的弹珠数换算（每赢 10 颗弹珠 +1 积分，中奖至少 +1 分；充能喷泉退珠同步换算，未中奖不给分）。单局赢满 40 珠起触发图鉴出卡（卡片不额外加分，R 5.5% / SR 2.0% / SSR 0.5% 保持极稀有收藏价值）。积分可在【黑市】兑换 5 款黑科技道具、皮肤与解锁新机台！
+              积分严格按获得弹珠换算（每赢 10 珠 +1 分，中奖至少 +1 分）。赢满 40 珠起触发图鉴出卡（R 5.5% / SR 2.0% / SSR 0.5%），点亮即永久激活光环：R 奖励门 +15% 宽、SR 4 撞即喷泉、SSR 全机台退珠 +5% + 锦鲤金边！
             </div>
           </div>
         </div>
