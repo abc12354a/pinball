@@ -1,18 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { CONFIG } from '../config/config'
 import type { GameMode, Phase, SettleResult } from '../game/core/types'
 import { soundManager } from '../audio/soundManager'
 import { BoltIcon, CardsIcon, FlameIcon, SteelBallIcon } from './Icons'
 
 const PHASE_COPY: Record<Phase, string> = {
-  IDLE: '投入至少 5 颗弹珠开局',
-  READY: '已就绪 · 按下开始摇倍数',
-  ROLL_MULT: '倍数翻页鼓滚动中…',
-  BET_WINDOW: '目标灯已亮 · 可继续加注或直接发射',
-  FIRE: '下拉右侧拉杆 / 按住画布或空格发射',
-  PHYSICS: '母球撞击钉阵落道中…',
-  SETTLE: '正在结算奖励…',
-  BONUS_CHECK: '回合整理中…'
+  IDLE: '待机中 · 可自选筹码或一键开局',
+  READY: '已投珠 · 点击开始摇倍数',
+  ROLL_MULT: '机械翻页鼓摇倍中…',
+  BET_WINDOW: '目标灯已亮 · 可加注或直接发射',
+  FIRE: '拉杆 / 按住发射按钮蓄力出球',
+  PHYSICS: '真实物理弹跳落道中…',
+  SETTLE: '正在结算中奖奖励…',
+  BONUS_CHECK: '准备下一局…'
 }
 
 export interface ControlDeckProps {
@@ -26,8 +26,11 @@ export interface ControlDeckProps {
   comboCount: number
   lastSettle: SettleResult | null
   onInsert: (n: number) => void
+  onQuickPlay: () => void
   onConfirmBet: () => void
   onToggleMode: (target: GameMode) => void
+  onChargeStart: () => void
+  onChargeEnd: () => void
   onFire: (power?: number) => void
 }
 
@@ -42,13 +45,17 @@ export default function ControlDeck({
   comboCount,
   lastSettle,
   onInsert,
+  onQuickPlay,
   onConfirmBet,
   onToggleMode,
+  onChargeStart,
+  onChargeEnd,
   onFire
 }: ControlDeckProps) {
   const [windowPct, setWindowPct] = useState(0)
+  const [holdingFire, setHoldingFire] = useState(false)
+  const holdStartRef = useRef(0)
 
-  // BET_WINDOW 6s 倒计时平滑进度条
   useEffect(() => {
     if (phase !== 'BET_WINDOW') {
       setWindowPct(0)
@@ -59,13 +66,14 @@ export default function ControlDeck({
       setWindowPct((remain / CONFIG.bet.windowMs) * 100)
     }
     update()
-    const timer = window.setInterval(update, 80)
+    const timer = window.setInterval(update, 70)
     return () => window.clearInterval(timer)
   }, [phase, windowEndTs])
 
   const canInsert = phase === 'IDLE' || phase === 'READY' || phase === 'BET_WINDOW'
   const canSwitchMode = phase === 'IDLE' || phase === 'READY'
   const isFirePhase = phase === 'FIRE' || phase === 'BET_WINDOW'
+  const isIdleQuick = phase === 'IDLE' && betTotal === 0
   const remainingMax = Math.max(0, CONFIG.bet.max - betTotal)
 
   const handleChip = (n: number) => {
@@ -76,9 +84,33 @@ export default function ControlDeck({
     onInsert(amount)
   }
 
-  const handlePrimary = () => {
-    if (isFirePhase) {
+  const handleHeroPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    if (!isFirePhase) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    holdStartRef.current = Date.now()
+    setHoldingFire(true)
+    onChargeStart()
+  }
+
+  const handleHeroPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
+    if (!holdingFire) return
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    setHoldingFire(false)
+    const heldMs = Date.now() - holdStartRef.current
+    if (heldMs < 130) {
+      // 轻点快捷标准力道发射
       onFire(0.68)
+    } else {
+      onChargeEnd()
+    }
+  }
+
+  const handleHeroClick = () => {
+    if (isFirePhase) return
+    if (isIdleQuick) {
+      onQuickPlay()
       return
     }
     if (canStart) {
@@ -87,54 +119,63 @@ export default function ControlDeck({
     }
   }
 
-  const triggerVariant = isFirePhase ? 'fire' : canStart ? 'ready' : 'idle'
-  const triggerLabel = isFirePhase
-    ? '发射母球 · FIRE'
-    : canStart
-      ? '开始摇倍 · START'
-      : phase === 'IDLE'
-        ? '请先投珠 (≥5 颗)'
-        : phase === 'ROLL_MULT'
-          ? '摇倍中…'
-          : '运行中…'
+  let heroClass = 'busy'
+  let heroLabel = '运行中…'
+  if (isFirePhase) {
+    heroClass = holdingFire ? 'fire charging' : 'fire'
+    heroLabel = holdingFire ? '松手发射母球' : '按住蓄力 / 点按发射'
+  } else if (canStart) {
+    heroClass = 'start'
+    heroLabel = '开始摇倍 · START'
+  } else if (isIdleQuick) {
+    heroClass = 'quick-play'
+    heroLabel = `一键投 ${CONFIG.bet.min} 珠 · 开始`
+  } else if (phase === 'IDLE' && betTotal > 0) {
+    heroClass = 'busy'
+    heroLabel = `还需投 ${Math.max(0, CONFIG.bet.min - betTotal)} 珠开局`
+  } else if (phase === 'ROLL_MULT') {
+    heroClass = 'busy'
+    heroLabel = '翻页鼓摇倍中…'
+  }
 
-  const dotClass = isFirePhase ? 'active' : canStart ? 'jade' : ''
+  const dotClass = isFirePhase ? 'fire' : canStart ? 'ready' : ''
 
   return (
-    <section className="operator-deck" aria-label="机台操作面板">
-      {/* ── 1. 实时局势遥测舱 ── */}
-      <div className="telemetry-bay">
-        <div className="telemetry-top">
-          <span className="phase-label">
-            <span className={`phase-dot ${dotClass}`} />
+    <section className="operator-deck" aria-label="机台硬件操作台">
+      {/* ── 1. 嵌入式深色 OLED 遥测屏 ── */}
+      <div className="oled-screen">
+        <div className="oled-header">
+          <span className="oled-phase">
+            <span className={`oled-dot ${dotClass}`} />
             {PHASE_COPY[phase]}
           </span>
           {feverActive ? (
             <span className="live-chip fever">
-              <FlameIcon size={12} /> FEVER +{comboCount}
+              <FlameIcon size={11} /> FEVER +{comboCount}
             </span>
           ) : comboCount > 1 ? (
             <span className="live-chip">
-              <BoltIcon size={12} /> COMBO ×{comboCount}
+              <BoltIcon size={11} /> ×{comboCount}
             </span>
           ) : null}
         </div>
 
-        <div className="telemetry-metrics">
-          <div className="metric-cell">
-            <span className="metric-key">本局下注</span>
-            <div className="metric-val tabular">
+        <div className="oled-readouts">
+          <div className="oled-stat">
+            <span className="oled-label">STAKE · 投注</span>
+            <div className="oled-num tabular">
               {betTotal}
-              <span className="metric-sub">/ {CONFIG.bet.max} 珠</span>
+              <span className="oled-unit">/ {CONFIG.bet.max}</span>
             </div>
           </div>
-          <div className="metric-cell">
-            <span className="metric-key">当前倍数</span>
-            <div className={`metric-val tabular ${mult > 0 ? 'gold' : 'muted'}`}>
+
+          <div className="oled-stat align-right">
+            <span className="oled-label">MULTIPLIER · 倍数</span>
+            <div className={`oled-num tabular ${mult > 0 ? 'amber' : 'dim'}`}>
               {mult > 0 ? `${mult}×` : '—'}
               {mult > 0 && (
-                <span className="metric-sub">
-                  亮 {(CONFIG.lanes.litPatternByMult[mult]?.length ?? 0) + (feverActive ? 1 : 0)} 灯
+                <span className="oled-unit">
+                  {(CONFIG.lanes.litPatternByMult[mult]?.length ?? 0) + (feverActive ? 1 : 0)}灯
                 </span>
               )}
             </div>
@@ -142,27 +183,49 @@ export default function ControlDeck({
         </div>
 
         {phase === 'BET_WINDOW' && (
-          <div className="window-progress-track" aria-label="加注窗口倒计时">
-            <div className="window-progress-fill" style={{ width: `${windowPct}%` }} />
+          <div className="window-rail" aria-label="加注窗口倒计时">
+            <div className="window-fill" style={{ width: `${windowPct}%` }} />
           </div>
         )}
+
+        <div className={`oled-ticker ${lastSettle?.isWin && (phase === 'IDLE' || phase === 'SETTLE') ? 'win' : ''}`}>
+          {mult > 0 && (phase === 'BET_WINDOW' || phase === 'FIRE' || phase === 'PHYSICS') ? (
+            <span style={{ color: 'var(--marigold-bright)' }}>
+              {mode === 'card'
+                ? '本局命中将抽取 1–3 张稀有图鉴卡'
+                : `本局命中预计退珠 +${betTotal * mult} 颗`}
+            </span>
+          ) : lastSettle ? (
+            lastSettle.isWin ? (
+              <span>
+                命中亮灯！
+                {lastSettle.winBalls > 0 ? ` 退珠 +${lastSettle.winBalls}` : ''}
+                {lastSettle.cards > 0 ? ` · 抽卡 ${lastSettle.cards} 张` : ''}
+              </span>
+            ) : (
+              <span>未落入亮灯轨道，再试一局</span>
+            )
+          ) : (
+            <span>纯物理真实弹道 · 零底段跳洞</span>
+          )}
+        </div>
       </div>
 
-      {/* ── 2. 双模式机械拨动开关 ── */}
-      <div className="mode-rocker" role="radiogroup" aria-label="产出模式切换">
+      {/* ── 2. 实体模式拨动开关 ── */}
+      <div className="mode-switch-bar" role="radiogroup" aria-label="产出模式切换">
         <button
           id="mode-ball"
           type="button"
           role="radio"
           aria-checked={mode === 'ball'}
           disabled={!canSwitchMode && mode !== 'ball'}
-          className={`mode-option ${mode === 'ball' ? 'selected' : ''}`}
+          className={`mode-btn ${mode === 'ball' ? 'selected' : ''}`}
           onClick={() => onToggleMode('ball')}
         >
-          <span className="mode-opt-title">
+          <span className="mode-btn-title">
             <SteelBallIcon size={14} /> 弹珠模式
           </span>
-          <span className="mode-opt-sub">命中返还 投注×倍数</span>
+          <span className="mode-btn-sub">命中返还 投注×倍数</span>
         </button>
 
         <button
@@ -171,28 +234,27 @@ export default function ControlDeck({
           role="radio"
           aria-checked={mode === 'card'}
           disabled={!canSwitchMode && mode !== 'card'}
-          className={`mode-option ${mode === 'card' ? 'selected card-mode' : ''}`}
+          className={`mode-btn ${mode === 'card' ? 'selected card' : ''}`}
           onClick={() => onToggleMode('card')}
         >
-          <span className="mode-opt-title">
-            <CardsIcon size={14} style={{ color: mode === 'card' ? 'var(--jade-bright)' : undefined }} />{' '}
-            卡片模式
+          <span className="mode-btn-title">
+            <CardsIcon size={14} /> 卡片模式
           </span>
-          <span className="mode-opt-sub">命中率 ×3 · 直接抽卡</span>
+          <span className="mode-btn-sub">命中率 ×3 · 直接抽卡</span>
         </button>
       </div>
 
-      {/* ── 3. 投珠筹码键 ── */}
-      <div className="bet-section">
-        <div className="section-caption">
+      {/* ── 3. 实体键帽筹码键 ── */}
+      <div className="stake-block">
+        <div className="hardware-label">
           <span>投珠加注</span>
           <span className="tabular">起投 {CONFIG.bet.min} 颗</span>
         </div>
-        <div className="chip-grid">
+        <div className="keycap-grid">
           <button
             id="bet-5"
             type="button"
-            className="bet-chip"
+            className="stake-key"
             disabled={!canInsert || remainingMax <= 0}
             onClick={() => handleChip(5)}
           >
@@ -201,7 +263,7 @@ export default function ControlDeck({
           <button
             id="bet-10"
             type="button"
-            className="bet-chip"
+            className="stake-key"
             disabled={!canInsert || remainingMax <= 0}
             onClick={() => handleChip(10)}
           >
@@ -210,7 +272,7 @@ export default function ControlDeck({
           <button
             id="bet-20"
             type="button"
-            className="bet-chip"
+            className="stake-key"
             disabled={!canInsert || remainingMax <= 0}
             onClick={() => handleChip(20)}
           >
@@ -219,7 +281,7 @@ export default function ControlDeck({
           <button
             id="bet-max"
             type="button"
-            className="bet-chip max-chip"
+            className="stake-key max-key"
             disabled={!canInsert || remainingMax <= 0}
             onClick={() => handleChip(CONFIG.bet.max)}
           >
@@ -228,46 +290,32 @@ export default function ControlDeck({
         </div>
       </div>
 
-      {/* ── 4. 主机械拍击大按钮 ── */}
-      <div className="primary-action-wrap">
+      {/* ── 4. 主机械拍击大键（支持一键开局 & 长按蓄力发射） ── */}
+      <div className="hero-action-group">
         <button
           id="btn-primary-action"
           type="button"
-          className={`arcade-trigger ${triggerVariant}`}
-          disabled={triggerVariant === 'idle'}
-          onClick={handlePrimary}
+          className={`hero-push-btn ${heroClass}`}
+          disabled={heroClass === 'busy'}
+          onClick={handleHeroClick}
+          onPointerDown={handleHeroPointerDown}
+          onPointerUp={handleHeroPointerUp}
+          onPointerCancel={handleHeroPointerUp}
         >
-          {triggerLabel}
+          {heroLabel}
         </button>
-      </div>
 
-      {/* ── 5. 上局结算条 + 桌面快捷键提示 ── */}
-      <div className={`result-strip ${lastSettle?.isWin ? 'win' : ''}`}>
-        {lastSettle ? (
-          lastSettle.isWin ? (
-            <span>
-              中奖！
-              {lastSettle.winBalls > 0 ? ` 退珠 +${lastSettle.winBalls}` : ''}
-              {lastSettle.cards > 0 ? ` · 获得 ${lastSettle.cards} 张卡片` : ''}
-            </span>
-          ) : (
-            <span>未落入亮灯轨道，再投一局试试手气</span>
-          )
-        ) : (
-          <span>提示：按住画布蓄力或下拉右侧弹簧拉杆控力发射</span>
-        )}
-      </div>
-
-      <div className="kbd-hints" aria-hidden="true">
-        <span className="kbd-item">
-          <kbd className="kbd-key">1</kbd>–<kbd className="kbd-key">4</kbd> 投珠
-        </span>
-        <span className="kbd-item">
-          <kbd className="kbd-key">Enter</kbd> 开始
-        </span>
-        <span className="kbd-item">
-          <kbd className="kbd-key">Space</kbd> 按住蓄力 / 松手发射
-        </span>
+        <div className="kbd-hints" aria-hidden="true">
+          <span className="kbd-item">
+            <kbd className="kbd-key">1</kbd>–<kbd className="kbd-key">4</kbd> 投珠
+          </span>
+          <span className="kbd-item">
+            <kbd className="kbd-key">Enter</kbd> 开始
+          </span>
+          <span className="kbd-item">
+            <kbd className="kbd-key">Space</kbd> 蓄力发射
+          </span>
+        </div>
       </div>
     </section>
   )

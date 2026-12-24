@@ -7,13 +7,14 @@ import type { Phase } from '../core/types'
 import { ParticlePool, ScreenShake, FloatingTextPool, PayoutHopper } from './effects'
 
 /**
- * Canvas 2D 渲染器 · 昭和摩登黄铜漆面机台（Shōwa-Modern Brass & Emerald Lacquer）。
+ * Canvas 2D 渲染器 · 皇家靛蓝珐琅与朱红工业美学弹珠盘面（Sapphire Enamel × Neo-Tokyo Arcade）。
  *
- * 视觉层级：
- * 1. 深翠黑漆木盘面 + 顶灯漫射 + 几何黄铜镶线（无网格、无紫黑霓虹套路）
- * 2. 底部 12 轨黄铜隔板、白炽红宝石目标灯、轨道编号蚀刻与中奖光束
- * 3. 车削黄铜钉（带盘面投影）+ 皇家鎏金蘑菇弹跳钉
- * 4. 机械翻页倍数鼓（Split-Flap Drum）与镀铬钢珠实体光影
+ * 与物理碰撞几何 100% 像素级对齐：
+ * - 顶部弧形玻璃穹顶 + 清晰可见的左右倾斜黄铜漏斗导板
+ * - 带底座垫圈与盘面投影的精钢车削钉阵
+ * - 红白金三环经典的街机 Pop Bumper 弹跳蘑菇钉
+ * - 底部 12 槽半圆收球杯 + 透光亚克力背光目标灯柱
+ * - 机械翻页倍数鼓（Split-Flap Drum）+ 镜面镀铬钢珠实体光影
  */
 
 export class Renderer {
@@ -31,13 +32,9 @@ export class Renderer {
   private payoutTimer = 0
   private elapsed = 0
 
-  /** 蓄力进度 [0, 1]（画布按住 / 空格键 / 外部拉杆均可写入） */
   chargePower = 0
-  /** 外部拉杆是否正在拖拽 */
   externalCharging = false
-  /** 母球皮肤设置 */
   ballSkin = { color: '#e2e9f0', glow: '#7b8fa3' }
-  /** 投珠滑入到位回调 */
   onFeederArrive: (() => void) | null = null
 
   private feederPool: { active: boolean; t: number; delay: number }[] = []
@@ -60,14 +57,14 @@ export class Renderer {
 
   private buildFeederPath(L: BoardLayout) {
     const baseY = L.height * 0.968
-    const xs: number[] = [L.width - 12]
+    const xs: number[] = [L.width - 11]
     const ys: number[] = [baseY - 12]
-    const p0x = L.width - 12
-    const p0y = L.spawn.y + 26
-    const p1x = L.width - 12
-    const p1y = L.spawn.y - 8
+    const p0x = L.width - 11
+    const p0y = L.spawn.y + 24
+    const p1x = L.width - 11
+    const p1y = L.spawn.y - 10
     const p2x = L.spawn.x - 14
-    const p2y = L.spawn.y - 8
+    const p2y = L.spawn.y - 10
     xs.push(p0x)
     ys.push(p0y)
     for (let i = 1; i <= 10; i++) {
@@ -105,10 +102,10 @@ export class Renderer {
   celebrate(lane: number, winBalls = 0): void {
     this.winFlash = 1.15
     this.winLane = lane
-    this.shake.addTrauma(0.52)
+    this.shake.addTrauma(0.5)
     const cx = this.layout.lanes.left + this.layout.lanes.width * (lane + 0.5)
-    this.particles.burst(cx, this.layout.lanes.landY - 6, 38)
-    this.particles.confetti(this.layout.width, winBalls > 50 ? 48 : 24)
+    this.particles.burst(cx, this.layout.lanes.landY - 6, 40)
+    this.particles.confetti(this.layout.width, winBalls > 50 ? 48 : 26)
     this.payoutHopper.spawnFromLane(
       cx,
       this.layout.lanes.landY,
@@ -118,14 +115,14 @@ export class Renderer {
     this.payoutShown = 0
     this.payoutTimer = 2.2
     const text = winBalls > 80 ? 'JACKPOT!' : winBalls > 0 ? `+${winBalls} 珠` : '抽卡命中!'
-    this.floatingTexts.spawn(text, cx, this.layout.lanes.landY - 26, '#f5d276', 22)
+    this.floatingTexts.spawn(text, cx, this.layout.lanes.landY - 26, '#ffca47', 22)
   }
 
   celebrateBumper(x: number, y: number): void {
     this.shake.addTrauma(0.28)
     this.particles.spark(x, y, 0, -1, 10)
-    this.particles.burst(x, y, 16, ['#f5d276', '#d98a36', '#fff8e1'])
-    this.floatingTexts.spawn('+1 珠', x, y - 16, '#f5d276', 17)
+    this.particles.burst(x, y, 16, ['#ffca47', '#ff6242', '#ffffff'])
+    this.floatingTexts.spawn('+1 珠', x, y - 16, '#ffca47', 17)
   }
 
   triggerFeederAnimation(count = 5): void {
@@ -136,7 +133,7 @@ export class Renderer {
       if (fb.active) continue
       fb.active = true
       fb.t = 0
-      fb.delay = spawned * 0.065
+      fb.delay = spawned * 0.06
       spawned++
     }
     if (spawned > 0) {
@@ -144,7 +141,7 @@ export class Renderer {
         `+${count} 珠`,
         this.layout.width - 78,
         this.layout.spawn.y + 42,
-        '#f5d276',
+        '#ffca47',
         18
       )
     }
@@ -171,10 +168,10 @@ export class Renderer {
         fb.delay -= dtSec
         continue
       }
-      fb.t += dtSec / 0.85
+      fb.t += dtSec / 0.82
       if (fb.t >= 1) {
         fb.active = false
-        this.particles.burst(this.layout.spawn.x, this.layout.spawn.y, 6, ['#fff6db', '#e5c158'])
+        this.particles.burst(this.layout.spawn.x, this.layout.spawn.y, 6, ['#ffffff', '#ffca47'])
         this.onFeederArrive?.()
       }
     }
@@ -186,14 +183,14 @@ export class Renderer {
     const litLanes = this.sm.ctx.litLanes
     const isCharging = this.sm.ctx.charging || this.externalCharging
 
-    // 外框底漆（温暖深胡桃木/深黑曜石，零纯黑死板留白）
+    // 填满物理画布背景（皇家深靛蓝珐琅底）
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    const outerGrad = ctx.createLinearGradient(0, 0, physW, physH)
-    outerGrad.addColorStop(0, '#0a1613')
-    outerGrad.addColorStop(0.5, '#07100e')
-    outerGrad.addColorStop(1, '#091411')
-    ctx.fillStyle = outerGrad
+    const outer = ctx.createLinearGradient(0, 0, 0, physH)
+    outer.addColorStop(0, '#132442')
+    outer.addColorStop(0.55, '#0e1b33')
+    outer.addColorStop(1, '#091224')
+    ctx.fillStyle = outer
     ctx.fillRect(0, 0, physW, physH)
     ctx.restore()
 
@@ -202,19 +199,18 @@ export class Renderer {
       ctx.translate(this.shake.offsetX, this.shake.offsetY)
     }
 
-    // 倍数锁定瞬间触发庆祝火花
     const phase = this.sm.phase
     if (this.lastDrawnPhase === 'ROLL_MULT' && phase !== 'ROLL_MULT') {
       this.multLockFlash = 0.48
       const cx = L.width / 2
-      const cy = L.height * 0.48
-      this.particles.burst(cx, cy, 20, ['#f5d276', '#fff6dc', '#e8523f'])
-      this.floatingTexts.spawn(`×${this.sm.ctx.mult} 锁定`, cx, cy - L.height * 0.095, '#f5d276', 21)
+      const cy = L.height * 0.46
+      this.particles.burst(cx, cy, 22, ['#ffca47', '#ffffff', '#ff6242'])
+      this.floatingTexts.spawn(`×${this.sm.ctx.mult} 锁定`, cx, cy - L.height * 0.095, '#ffca47', 21)
     }
     this.lastDrawnPhase = phase
 
-    this.drawPlayfieldBackdrop()
-    this.drawArtDecoInlay()
+    this.drawEnamelPlayfield()
+    this.drawGeometricArtwork()
 
     if (this.winFlash > 0 && this.winLane >= 0) {
       this.drawWinningBeam(this.winLane)
@@ -225,13 +221,13 @@ export class Renderer {
       const isLit = !rolling && litLanes.indexOf(i) >= 0
       let boost = this.winFlash > 0 && i === this.winLane ? this.winFlash : 0
       if (isLit && this.multLockFlash > 0) boost += this.multLockFlash * 0.85
-      this.drawLaneSlot(i, isLit, boost)
+      this.drawLanePocket(i, isLit, boost)
     }
 
-    this.drawDividers()
-    this.drawRail()
-    this.drawPegs()
-    this.drawSpawnGuide()
+    this.drawFunnelAndDividers()
+    this.drawShooterRail()
+    this.drawPegsAndBumpers()
+    this.drawSpawnPreview()
     if (rolling || this.multLockFlash > 0) this.drawMultDrum()
     this.drawFeederBalls()
     this.drawBall()
@@ -240,106 +236,123 @@ export class Renderer {
     this.floatingTexts.draw(ctx)
     this.drawPayoutCounter()
     if (isCharging) this.drawPowerGauge()
-    this.drawGlassSheen()
+    this.drawGlassHighlight()
 
     ctx.restore()
   }
 
-  private drawPlayfieldBackdrop(): void {
+  private drawEnamelPlayfield(): void {
     const ctx = this.ctx
     const L = this.layout
 
-    // 深祖母绿黑漆盘面 + 顶灯自然垂落光晕
+    // 靛蓝宝石珐琅盘面 + 顶部柔和暖白聚光灯
     const bg = ctx.createRadialGradient(
       L.width * 0.5,
-      L.height * 0.14,
-      16,
+      L.height * 0.12,
+      14,
       L.width * 0.5,
-      L.height * 0.45,
-      L.height * 0.85
+      L.height * 0.48,
+      L.height * 0.86
     )
     if (this.sm.ctx.feverActive) {
-      bg.addColorStop(0, '#2a2210')
-      bg.addColorStop(0.45, '#13241d')
-      bg.addColorStop(1, '#07110e')
+      bg.addColorStop(0, '#362619')
+      bg.addColorStop(0.42, '#1d2642')
+      bg.addColorStop(1, '#0b1428')
     } else {
-      bg.addColorStop(0, '#16312a')
-      bg.addColorStop(0.55, '#0d1f1b')
-      bg.addColorStop(1, '#07110e')
+      bg.addColorStop(0, '#1f3a66')
+      bg.addColorStop(0.48, '#132544')
+      bg.addColorStop(1, '#0a1428')
     }
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, L.width, L.height)
 
-    // 柔和 FEVER 金色呼吸氛围光
+    // FEVER 顶部琥珀呼吸光幕
     if (this.sm.ctx.feverActive) {
-      const pulse = 0.14 + Math.sin(this.elapsed * 4.5) * 0.05
-      const fg = ctx.createLinearGradient(0, 0, 0, L.height * 0.65)
-      fg.addColorStop(0, `rgba(245, 198, 84, ${pulse})`)
-      fg.addColorStop(1, 'rgba(245, 198, 84, 0)')
+      const pulse = 0.18 + Math.sin(this.elapsed * 5) * 0.06
+      const fg = ctx.createLinearGradient(0, 0, 0, L.height * 0.6)
+      fg.addColorStop(0, `rgba(255, 198, 66, ${pulse})`)
+      fg.addColorStop(1, 'rgba(255, 198, 66, 0)')
       ctx.fillStyle = fg
-      ctx.fillRect(0, 0, L.width, L.height * 0.65)
+      ctx.fillRect(0, 0, L.width, L.height * 0.6)
     }
 
-    // 内框黄铜饰边
-    ctx.strokeStyle = 'rgba(212, 175, 89, 0.24)'
+    // 外墙轨道双色细描边（复古日本弹珠机经典奶白/红橙细线）
+    ctx.save()
+    ctx.strokeStyle = 'rgba(246, 240, 224, 0.2)'
     ctx.lineWidth = 1.5
-    ctx.strokeRect(10, 10, L.width - 20, L.height - 20)
+    ctx.beginPath()
+    ctx.roundRect(14, 14, L.width - 28, L.height - 24, [110, 110, 12, 12])
+    ctx.stroke()
+
+    ctx.strokeStyle = 'rgba(232, 73, 42, 0.35)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.roundRect(19, 19, L.width - 38, L.height - 34, [104, 104, 10, 10])
+    ctx.stroke()
+    ctx.restore()
   }
 
-  /** 昭和街机盘面细铜镶线（装饰层次，保持极克制） */
-  private drawArtDecoInlay(): void {
+  /** 复古几何盘面彩绘（经典日式街机同心圆环、发球引导箭头与铭牌） */
+  private drawGeometricArtwork(): void {
     const ctx = this.ctx
     const L = this.layout
     const cx = L.width * 0.5
     const cy = (L.pegFieldTop + L.pegFieldBottom) * 0.5
 
     ctx.save()
-    ctx.strokeStyle = 'rgba(212, 175, 89, 0.085)'
-    ctx.lineWidth = 1
-
-    // 同心圆弧罗盘纹
-    ctx.beginPath()
-    ctx.arc(cx, cy, L.width * 0.34, 0, Math.PI * 2)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.arc(cx, cy, L.width * 0.2, 0, Math.PI * 2)
-    ctx.stroke()
-
-    // 顶部发球拱门弧线
-    ctx.strokeStyle = 'rgba(212, 175, 89, 0.18)'
+    // 中央靶心装饰环
+    ctx.strokeStyle = 'rgba(255, 244, 220, 0.08)'
     ctx.lineWidth = 1.2
     ctx.beginPath()
-    ctx.arc(cx, L.spawn.y + 42, L.width * 0.42, Math.PI * 1.12, Math.PI * 1.88)
+    ctx.arc(cx, cy, L.width * 0.32, 0, Math.PI * 2)
     ctx.stroke()
 
-    // 中央微弱盘面铭文
-    ctx.fillStyle = 'rgba(212, 175, 89, 0.12)'
+    ctx.strokeStyle = 'rgba(255, 202, 71, 0.11)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.arc(cx, cy, L.width * 0.19, 0, Math.PI * 2)
+    ctx.stroke()
+
+    // 顶部发球拱门方向指引箭头（左向）
+    ctx.strokeStyle = 'rgba(255, 202, 71, 0.35)'
+    ctx.lineWidth = 1.6
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const ay = L.spawn.y + 4
+    for (let i = 0; i < 3; i++) {
+      const ax = L.width * 0.64 - i * 16
+      ctx.beginPath()
+      ctx.moveTo(ax + 5, ay - 4)
+      ctx.lineTo(ax, ay)
+      ctx.lineTo(ax + 5, ay + 4)
+      ctx.stroke()
+    }
+
+    // 顶冠机台印章
+    ctx.fillStyle = 'rgba(246, 240, 224, 0.24)'
     ctx.textAlign = 'center'
-    ctx.font = '600 9px "Space Grotesk", sans-serif'
-    ctx.fillText('PINBALL HALL · NO.08', cx, L.spawn.y + 24)
+    ctx.font = '700 9px "Space Grotesk", sans-serif'
+    ctx.fillText('TOKYO MECHANICAL · SERIES 04', cx, 34)
     ctx.restore()
   }
 
-  /** 顶部发球口位置指示（待发球时轻微呼吸，提示出球点） */
-  private drawSpawnGuide(): void {
+  private drawSpawnPreview(): void {
     const phase = this.sm.phase
     if (phase !== 'FIRE' && phase !== 'BET_WINDOW') return
     const ctx = this.ctx
     const { x, y } = this.layout.spawn
-    const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 5)
+    const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 5.5)
 
     ctx.save()
-    const g = ctx.createRadialGradient(x, y, 2, x, y, 16 + pulse * 4)
-    g.addColorStop(0, `rgba(245, 210, 118, ${0.42 + pulse * 0.2})`)
-    g.addColorStop(1, 'rgba(245, 210, 118, 0)')
+    const g = ctx.createRadialGradient(x, y, 2, x, y, 17 + pulse * 4)
+    g.addColorStop(0, `rgba(255, 202, 71, ${0.5 + pulse * 0.25})`)
+    g.addColorStop(1, 'rgba(255, 202, 71, 0)')
     ctx.fillStyle = g
     ctx.beginPath()
-    ctx.arc(x, y, 16 + pulse * 4, 0, Math.PI * 2)
+    ctx.arc(x, y, 17 + pulse * 4, 0, Math.PI * 2)
     ctx.fill()
 
-    // 待发射静置母球预览
-    const r = this.layout.ballRadius * 0.92
+    const r = this.layout.ballRadius * 0.94
     const ballG = ctx.createRadialGradient(x - 3, y - 3, 1, x, y, r)
     ballG.addColorStop(0, '#ffffff')
     ballG.addColorStop(0.42, this.ballSkin.color)
@@ -351,71 +364,169 @@ export class Renderer {
     ctx.restore()
   }
 
-  private drawLaneSlot(i: number, isLit: boolean, boost: number): void {
+  /** 底部 12 槽背光亚克力中奖区 + 白炽红橙灯珠 */
+  private drawLanePocket(i: number, isLit: boolean, boost: number): void {
     const ctx = this.ctx
     const L = this.layout
     const laneLeft = L.lanes.left + L.lanes.width * i
     const x = laneLeft + L.lanes.width * 0.5
     const lampY = L.lanes.landY + L.height * 0.028
     const baseY = L.height * 0.968
+    const slotW = L.lanes.width - 3
 
-    // 亮灯轨道竖向柔光槽
+    // 槽位底色（未亮为深蓝沉槽，点亮为透光琥珀朱红背光柱）
     if (isLit || boost > 0) {
-      const slotAlpha = Math.min(0.65, (isLit ? 0.16 : 0) + boost * 0.34)
+      const pulse = isLit ? 0.08 * Math.sin(this.elapsed * 6 + i * 0.7) : 0
+      const alpha = Math.min(0.85, (isLit ? 0.34 + pulse : 0) + boost * 0.42)
       const sg = ctx.createLinearGradient(0, L.lanes.top, 0, baseY)
-      sg.addColorStop(0, 'rgba(232, 82, 63, 0)')
-      sg.addColorStop(0.55, `rgba(232, 82, 63, ${slotAlpha * 0.65})`)
-      sg.addColorStop(1, `rgba(245, 200, 96, ${slotAlpha})`)
+      sg.addColorStop(0, `rgba(255, 202, 71, ${alpha * 0.2})`)
+      sg.addColorStop(0.45, `rgba(232, 73, 42, ${alpha * 0.75})`)
+      sg.addColorStop(1, `rgba(255, 212, 102, ${alpha})`)
       ctx.fillStyle = sg
-      ctx.fillRect(laneLeft + 1.5, L.lanes.top, L.lanes.width - 3, baseY - L.lanes.top)
+      ctx.beginPath()
+      ctx.roundRect(laneLeft + 1.5, L.lanes.top + 1, slotW, baseY - L.lanes.top - 1, [4, 4, 2, 2])
+      ctx.fill()
+    } else {
+      ctx.fillStyle = 'rgba(7, 13, 26, 0.48)'
+      ctx.fillRect(laneLeft + 1.5, L.lanes.top + 2, slotW, baseY - L.lanes.top - 2)
     }
 
-    // 轨道底部编号蚀刻
+    // 轨道顶部编号牌
     ctx.save()
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = '700 8px "JetBrains Mono", monospace'
-    ctx.fillStyle = isLit ? 'rgba(255, 224, 152, 0.85)' : 'rgba(212, 175, 89, 0.28)'
-    ctx.fillText(String(i + 1), x, L.lanes.top + 11)
+    ctx.font = '800 8.5px "JetBrains Mono", monospace'
+    ctx.fillStyle = isLit ? '#fff9e6' : 'rgba(182, 198, 224, 0.38)'
+    ctx.fillText(String(i + 1), x, L.lanes.top + 12)
     ctx.restore()
 
-    // 白炽红宝石目标灯晕
+    // 目标灯辉光
     if (isLit || boost > 0) {
-      const glowR = 12 + (isLit ? 7 : 0) + boost * 13
-      const alpha = Math.min(0.95, 0.38 + boost * 0.45)
+      const glowR = 13 + (isLit ? 7 : 0) + boost * 14
+      const alpha = Math.min(0.95, 0.46 + boost * 0.45)
       const g = ctx.createRadialGradient(x, lampY, 0, x, lampY, glowR)
-      g.addColorStop(0, `rgba(255, 226, 176, ${alpha})`)
-      g.addColorStop(0.35, `rgba(232, 74, 58, ${alpha * 0.85})`)
-      g.addColorStop(1, 'rgba(232, 74, 58, 0)')
+      g.addColorStop(0, `rgba(255, 245, 212, ${alpha})`)
+      g.addColorStop(0.4, `rgba(255, 98, 66, ${alpha * 0.9})`)
+      g.addColorStop(1, 'rgba(232, 73, 42, 0)')
       ctx.fillStyle = g
       ctx.beginPath()
       ctx.arc(x, lampY, glowR, 0, Math.PI * 2)
       ctx.fill()
     }
 
-    // 黄铜灯座外圈
-    ctx.strokeStyle = isLit ? '#e5c158' : 'rgba(182, 146, 72, 0.38)'
-    ctx.lineWidth = 1.2
+    // 镀铬灯座环
+    ctx.strokeStyle = isLit ? '#ffe6a3' : 'rgba(180, 198, 228, 0.28)'
+    ctx.lineWidth = 1.3
     ctx.beginPath()
-    ctx.arc(x, lampY, 6, 0, Math.PI * 2)
+    ctx.arc(x, lampY, 5.8, 0, Math.PI * 2)
     ctx.stroke()
 
     // 灯珠主体
-    ctx.fillStyle = isLit ? '#f04b3a' : '#1b2b26'
+    ctx.fillStyle = isLit ? '#ff5938' : '#182742'
     ctx.beginPath()
-    ctx.arc(x, lampY, 4.8, 0, Math.PI * 2)
+    ctx.arc(x, lampY, 4.6, 0, Math.PI * 2)
     ctx.fill()
 
-    // 亮灯灯丝高光
     if (isLit) {
-      ctx.fillStyle = `rgba(255, 245, 220, ${Math.min(1, 0.72 + boost * 0.28)})`
+      ctx.fillStyle = '#fff9e6'
       ctx.beginPath()
-      ctx.arc(x - 1.2, lampY - 1.2, 2.1, 0, Math.PI * 2)
+      ctx.arc(x - 1.2, lampY - 1.2, 2, 0, Math.PI * 2)
       ctx.fill()
     }
   }
 
-  private drawPegs(): void {
+  /** 与物理碰撞逐像素一致的倾斜漏斗导板 + 底部 12 轨镀铬分道壁 */
+  private drawFunnelAndDividers(): void {
+    const ctx = this.ctx
+    const L = this.layout
+    const baseY = L.height * 0.968
+    const outerL = L.lanes.left + L.lanes.width
+    const outerR = L.lanes.left + L.lanes.width * (L.lanes.count - 1)
+    const rampStartY = L.spawn.y + 12
+
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+
+    // 1. 顶部左右漏斗倾斜导板 + 垂直漏斗壁（物理碰撞实体可视化！）
+    ctx.strokeStyle = '#e5bc5c'
+    ctx.lineWidth = 3.2
+    ctx.beginPath()
+    // 左侧斜坡 → 垂直漏斗段
+    ctx.moveTo(L.wallLeft, rampStartY)
+    ctx.lineTo(outerL, L.outerDividerTop)
+    ctx.lineTo(outerL, L.outerDividerBottom)
+    // 右侧斜坡 → 垂直漏斗段
+    ctx.moveTo(L.wallRight, rampStartY)
+    ctx.lineTo(outerR, L.outerDividerTop)
+    ctx.lineTo(outerR, L.outerDividerBottom)
+    ctx.stroke()
+
+    // 漏斗壁高光细线
+    ctx.strokeStyle = 'rgba(255, 250, 232, 0.55)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    // 漏斗底端圆帽铆钉
+    ctx.fillStyle = '#ffda75'
+    for (const [rx, ry] of [
+      [outerL, L.outerDividerTop],
+      [outerL, L.outerDividerBottom],
+      [outerR, L.outerDividerTop],
+      [outerR, L.outerDividerBottom]
+    ]) {
+      ctx.beginPath()
+      ctx.arc(rx, ry, 3, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    // 2. 底部 12 轨分道壁（镀铬金属隔板 + 顶部圆头钉）
+    ctx.strokeStyle = '#c5d2e8'
+    ctx.lineWidth = 2.6
+    ctx.beginPath()
+    for (let i = 1; i < L.lanes.count; i++) {
+      const x = L.lanes.left + L.lanes.width * i
+      ctx.moveTo(x, L.lanes.top)
+      ctx.lineTo(x, baseY)
+    }
+    // 底板横托轨
+    ctx.moveTo(L.wallLeft, baseY)
+    ctx.lineTo(L.wallRight, baseY)
+    ctx.stroke()
+
+    // 分道壁顶部高光钢钉帽
+    for (let i = 1; i < L.lanes.count; i++) {
+      const x = L.lanes.left + L.lanes.width * i
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.arc(x, L.lanes.top, 2.7, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+
+  /** 右侧精钢供珠发射轨 */
+  private drawShooterRail(): void {
+    const ctx = this.ctx
+    const L = this.layout
+    ctx.save()
+    ctx.strokeStyle = 'rgba(197, 210, 232, 0.28)'
+    ctx.lineWidth = 5
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(L.width - 11, L.height * 0.968)
+    ctx.lineTo(L.width - 11, L.spawn.y + 24)
+    ctx.quadraticCurveTo(L.width - 11, L.spawn.y - 10, L.spawn.x - 14, L.spawn.y - 10)
+    ctx.stroke()
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  /** 精钢钉阵 + 经典红白金街机 Pop Bumper 弹跳钉 */
+  private drawPegsAndBumpers(): void {
     const ctx = this.ctx
     const L = this.layout
     const pegs = L.pegs
@@ -429,62 +540,85 @@ export class Renderer {
       const isBumper = L.bumperIndices.indexOf(i) >= 0
 
       if (isBumper) {
-        // 皇家鎏金蘑菇弹跳钉
-        const br = 7.4 + f * 1.4
-        const glow = 11 + f * 14
+        const br = 8.4 + f * 1.6
+        const glow = 12 + f * 16
+
+        // 碰撞冲击波环
+        if (f > 0.1) {
+          ctx.strokeStyle = `rgba(255, 202, 71, ${Math.min(1, f * 0.85)})`
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.arc(x, y, br + (1.6 - f) * 14, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+
+        // 暖光晕
         const bg = ctx.createRadialGradient(x, y, 2, x, y, br + glow)
-        bg.addColorStop(0, `rgba(245, 200, 88, ${0.42 + f * 0.45})`)
-        bg.addColorStop(1, 'rgba(245, 165, 36, 0)')
+        bg.addColorStop(0, `rgba(255, 198, 70, ${0.42 + f * 0.4})`)
+        bg.addColorStop(0.55, `rgba(232, 73, 42, ${0.22 + f * 0.25})`)
+        bg.addColorStop(1, 'rgba(232, 73, 42, 0)')
         ctx.fillStyle = bg
         ctx.beginPath()
         ctx.arc(x, y, br + glow, 0, Math.PI * 2)
         ctx.fill()
 
-        // 投影
+        // 阴影
         ctx.fillStyle = 'rgba(0, 0, 0, 0.45)'
         ctx.beginPath()
-        ctx.arc(x + 1.5, y + 2.5, br, 0, Math.PI * 2)
+        ctx.arc(x + 1.5, y + 2.8, br, 0, Math.PI * 2)
         ctx.fill()
 
-        // 外缘红铜环 + 内芯鎏金
-        const core = ctx.createRadialGradient(x - 2.2, y - 2.2, 1, x, y, br)
-        core.addColorStop(0, '#fffdf2')
-        core.addColorStop(0.32, '#f9dc84')
-        core.addColorStop(0.75, '#d99626')
-        core.addColorStop(1, '#8c5812')
-        ctx.fillStyle = core
+        // 外圈朱红珐琅帽
+        ctx.fillStyle = '#e8492a'
         ctx.beginPath()
         ctx.arc(x, y, br, 0, Math.PI * 2)
         ctx.fill()
 
-        ctx.strokeStyle = f > 0.1 ? '#ffffff' : 'rgba(255, 244, 210, 0.85)'
-        ctx.lineWidth = 1.4
-        ctx.stroke()
+        // 奶白中环
+        ctx.fillStyle = '#fff9ee'
+        ctx.beginPath()
+        ctx.arc(x, y, br * 0.68, 0, Math.PI * 2)
+        ctx.fill()
+
+        // 内芯鎏金铆钉
+        const core = ctx.createRadialGradient(x - 1.5, y - 1.5, 0.5, x, y, br * 0.42)
+        core.addColorStop(0, '#fffdf2')
+        core.addColorStop(0.45, '#ffca47')
+        core.addColorStop(1, '#c97b00')
+        ctx.fillStyle = core
+        ctx.beginPath()
+        ctx.arc(x, y, br * 0.42, 0, Math.PI * 2)
+        ctx.fill()
       } else {
-        // 盘面投影
+        // 钉座浅金垫圈 + 投影
         ctx.fillStyle = 'rgba(0, 0, 0, 0.42)'
         ctx.beginPath()
-        ctx.arc(x + 1.3, y + 2.1, r, 0, Math.PI * 2)
+        ctx.arc(x + 1.3, y + 2.2, r + 0.5, 0, Math.PI * 2)
         ctx.fill()
 
         if (f > 0.05) {
-          // 碰撞波纹光环
-          ctx.strokeStyle = `rgba(255, 240, 185, ${f * 0.8})`
-          ctx.lineWidth = 1.4
+          ctx.strokeStyle = `rgba(255, 224, 130, ${f * 0.9})`
+          ctx.lineWidth = 1.6
           ctx.beginPath()
-          ctx.arc(x, y, r + 2 + (1 - f) * 5, 0, Math.PI * 2)
+          ctx.arc(x, y, r + 2.2 + (1 - f) * 5.5, 0, Math.PI * 2)
           ctx.stroke()
 
-          ctx.fillStyle = '#fff6d8'
+          ctx.fillStyle = '#ffffff'
           ctx.beginPath()
           ctx.arc(x, y, r + f * 1.4, 0, Math.PI * 2)
           ctx.fill()
         } else {
-          // 车削黄铜钉
-          const pg = ctx.createRadialGradient(x - 1.2, y - 1.2, 0.5, x, y, r)
-          pg.addColorStop(0, '#fff5d1')
-          pg.addColorStop(0.45, '#ddb355')
-          pg.addColorStop(1, '#805f1e')
+          // 外圈浅铜垫圈
+          ctx.fillStyle = 'rgba(240, 185, 72, 0.35)'
+          ctx.beginPath()
+          ctx.arc(x, y, r + 1.2, 0, Math.PI * 2)
+          ctx.fill()
+
+          // 镀铬钢钉帽
+          const pg = ctx.createRadialGradient(x - 1.2, y - 1.2, 0.4, x, y, r)
+          pg.addColorStop(0, '#ffffff')
+          pg.addColorStop(0.45, '#f4d37e')
+          pg.addColorStop(1, '#9c7120')
           ctx.fillStyle = pg
           ctx.beginPath()
           ctx.arc(x, y, r, 0, Math.PI * 2)
@@ -494,106 +628,42 @@ export class Renderer {
     }
   }
 
-  private drawDividers(): void {
-    const ctx = this.ctx
-    const L = this.layout
-    const baseY = L.height * 0.968
-
-    ctx.save()
-    // 内外分道黄铜壁
-    ctx.strokeStyle = '#9d7d38'
-    ctx.lineWidth = 2.6
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    for (let i = 1; i < L.lanes.count; i++) {
-      const x = L.lanes.left + L.lanes.width * i
-      ctx.moveTo(x, L.lanes.top)
-      ctx.lineTo(x, baseY)
-    }
-    const outerL = L.lanes.left + L.lanes.width
-    const outerR = L.lanes.left + L.lanes.width * (L.lanes.count - 1)
-    ctx.moveTo(outerL, L.outerDividerTop)
-    ctx.lineTo(outerL, baseY)
-    ctx.moveTo(outerR, L.outerDividerTop)
-    ctx.lineTo(outerR, baseY)
-
-    // 底部底板黄铜托轨
-    ctx.moveTo(L.wallLeft, baseY)
-    ctx.lineTo(L.wallRight, baseY)
-    ctx.stroke()
-
-    // 每个分道壁顶端的黄铜圆头钉
-    ctx.fillStyle = '#e5c158'
-    for (let i = 1; i < L.lanes.count; i++) {
-      const x = L.lanes.left + L.lanes.width * i
-      const y = i === 1 || i === L.lanes.count - 1 ? L.outerDividerTop : L.lanes.top
-      ctx.beginPath()
-      ctx.arc(x, y, 2.6, 0, Math.PI * 2)
-      ctx.fill()
-    }
-    ctx.restore()
-  }
-
-  /** 右侧发射钢轨导槽 */
-  private drawRail(): void {
-    const ctx = this.ctx
-    const L = this.layout
-    ctx.save()
-    ctx.strokeStyle = 'rgba(212, 175, 89, 0.34)'
-    ctx.lineWidth = 5
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(L.width - 12, L.height * 0.968)
-    ctx.lineTo(L.width - 12, L.spawn.y + 26)
-    ctx.quadraticCurveTo(L.width - 12, L.spawn.y - 8, L.spawn.x - 14, L.spawn.y - 8)
-    ctx.stroke()
-
-    ctx.strokeStyle = 'rgba(255, 245, 215, 0.25)'
-    ctx.lineWidth = 1.2
-    ctx.stroke()
-    ctx.restore()
-  }
-
-  /** 机械翻页倍数鼓（Split-Flap Multiplier Drum） */
+  /** 机械翻页倍数鼓（Split-Flap Drum） */
   private drawMultDrum(): void {
     const ctx = this.ctx
     const L = this.layout
     const cx = L.width / 2
-    const cy = L.height * 0.48
+    const cy = L.height * 0.46
     const pw = L.width * 0.58
     const ph = L.height * 0.165
     const now = Date.now()
     const rolling = this.sm.phase === 'ROLL_MULT'
 
-    const r = 12
     const x0 = cx - pw / 2
     const y0 = cy - ph / 2
 
     ctx.save()
-    // 面板阴影
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
-    ctx.shadowBlur = 22
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)'
+    ctx.shadowBlur = 24
     ctx.shadowOffsetY = 8
 
-    // 暗胡桃木漆面外壳
     ctx.beginPath()
-    ctx.roundRect(x0, y0, pw, ph, r)
-    ctx.fillStyle = 'rgba(18, 16, 14, 0.94)'
+    ctx.roundRect(x0, y0, pw, ph, 14)
+    ctx.fillStyle = 'rgba(248, 244, 234, 0.96)'
     ctx.fill()
     ctx.shadowBlur = 0
     ctx.shadowOffsetY = 0
 
-    // 黄铜双线框
-    ctx.strokeStyle = rolling ? 'rgba(212, 175, 89, 0.72)' : '#f5d276'
-    ctx.lineWidth = 2
+    ctx.strokeStyle = rolling ? '#1f4f9c' : '#e8492a'
+    ctx.lineWidth = 2.5
     ctx.stroke()
 
-    // 机械翻页中线折痕
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)'
+    // 翻页机械中缝
+    ctx.strokeStyle = 'rgba(26, 32, 44, 0.14)'
     ctx.lineWidth = 1.5
     ctx.beginPath()
-    ctx.moveTo(x0 + 10, cy - 4)
-    ctx.lineTo(x0 + pw - 10, cy - 4)
+    ctx.moveTo(x0 + 12, cy - 4)
+    ctx.lineTo(x0 + pw - 12, cy - 4)
     ctx.stroke()
 
     ctx.textAlign = 'center'
@@ -613,22 +683,19 @@ export class Renderer {
       const c1 = 1.70158
       const c3 = c1 + 1
       const e = 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2)
-      scale = 1.48 - 0.48 * e
+      scale = 1.45 - 0.45 * e
     }
 
     ctx.translate(cx, cy - 4 + offsetY)
     ctx.scale(scale, scale)
     ctx.font = `800 ${Math.round(ph * 0.56)}px "JetBrains Mono", "Space Grotesk", monospace`
-    ctx.fillStyle = rolling ? '#f5efe2' : '#f5d276'
-    ctx.shadowColor = rolling ? 'rgba(245, 239, 226, 0.25)' : 'rgba(245, 200, 88, 0.65)'
-    ctx.shadowBlur = 14
+    ctx.fillStyle = rolling ? '#1a202c' : '#e8492a'
     ctx.fillText(`${value}×`, 0, 0)
 
-    ctx.shadowBlur = 0
     ctx.scale(1 / scale, 1 / scale)
-    ctx.font = `600 ${Math.round(ph * 0.14)}px "Space Grotesk", "Noto Sans SC", sans-serif`
-    ctx.fillStyle = 'rgba(218, 205, 178, 0.78)'
-    ctx.fillText(rolling ? 'ROLLING MULTIPLIER' : 'LOCKED · 轨道灯已亮', 0, ph * 0.34)
+    ctx.font = `700 ${Math.round(ph * 0.14)}px "Space Grotesk", "Noto Sans SC", sans-serif`
+    ctx.fillStyle = '#566073'
+    ctx.fillText(rolling ? 'ROLLING MULTIPLIER' : 'LOCKED · 目标轨道已亮灯', 0, ph * 0.34)
     ctx.restore()
   }
 
@@ -641,11 +708,11 @@ export class Renderer {
     ctx.globalAlpha = alpha
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = `800 ${Math.round(L.height * 0.062)}px "JetBrains Mono", "Noto Sans SC", sans-serif`
-    ctx.fillStyle = '#f5d276'
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
+    ctx.font = `800 ${Math.round(L.height * 0.064)}px "JetBrains Mono", "Noto Sans SC", sans-serif`
+    ctx.fillStyle = '#ffca47'
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)'
     ctx.shadowBlur = 14
-    ctx.fillText(`+${this.payoutShown} 珠`, L.width / 2, L.height * 0.145)
+    ctx.fillText(`+${this.payoutShown} 珠`, L.width / 2, L.height * 0.15)
     ctx.restore()
   }
 
@@ -664,7 +731,7 @@ export class Renderer {
       for (let g = 0; g < 2; g++) {
         const gt = Math.max(0, eased - 0.05 * (g + 1))
         this.feederAt(gt, ghost)
-        ctx.fillStyle = `rgba(245, 210, 118, ${0.26 - g * 0.12})`
+        ctx.fillStyle = `rgba(255, 202, 71, ${0.28 - g * 0.12})`
         ctx.beginPath()
         ctx.arc(ghost.x, ghost.y, r - g, 0, Math.PI * 2)
         ctx.fill()
@@ -672,8 +739,8 @@ export class Renderer {
 
       const g2 = ctx.createRadialGradient(pos.x - 2.8, pos.y - 2.8, 1, pos.x, pos.y, r)
       g2.addColorStop(0, '#ffffff')
-      g2.addColorStop(0.45, '#e6edf4')
-      g2.addColorStop(1, '#7c8f9f')
+      g2.addColorStop(0.45, '#e8eef5')
+      g2.addColorStop(1, '#7c8ea3')
       ctx.fillStyle = g2
       ctx.beginPath()
       ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2)
@@ -689,10 +756,10 @@ export class Renderer {
     const topY = L.height * 0.06
     const intensity = Math.min(1, this.winFlash)
     const g = ctx.createLinearGradient(0, topY, 0, L.lanes.landY)
-    g.addColorStop(0, 'rgba(245, 210, 118, 0)')
-    g.addColorStop(0.35, `rgba(245, 210, 118, ${0.24 * intensity})`)
-    g.addColorStop(0.8, `rgba(232, 82, 63, ${0.42 * intensity})`)
-    g.addColorStop(1, `rgba(255, 248, 224, ${0.82 * intensity})`)
+    g.addColorStop(0, 'rgba(255, 202, 71, 0)')
+    g.addColorStop(0.35, `rgba(255, 202, 71, ${0.25 * intensity})`)
+    g.addColorStop(0.8, `rgba(232, 73, 42, ${0.44 * intensity})`)
+    g.addColorStop(1, `rgba(255, 250, 232, ${0.85 * intensity})`)
     ctx.fillStyle = g
     ctx.fillRect(cx - w / 2, topY, w, L.lanes.landY - topY + 12)
   }
@@ -711,18 +778,14 @@ export class Renderer {
       const py = L.lanes.landY + L.height * 0.014
       ctx.beginPath()
       ctx.ellipse(px, py, L.lanes.width * 0.34, 5, 0, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
       ctx.fill()
-      ctx.strokeStyle = 'rgba(212, 175, 89, 0.3)'
-      ctx.lineWidth = 1
-      ctx.stroke()
     }
 
-    // 丝滑尾迹
     const n = Math.min(w.trailLen, w.trailX.length)
     for (let i = 1; i <= n; i++) {
       const idx = (w.trailLen - i + w.trailX.length * 2) % w.trailX.length
-      const alpha = 0.24 * (1 - i / n)
+      const alpha = 0.25 * (1 - i / n)
       if (alpha <= 0.02) continue
       ctx.fillStyle = this.ballSkin.glow + Math.round(alpha * 255).toString(16).padStart(2, '0')
       ctx.beginPath()
@@ -730,17 +793,16 @@ export class Renderer {
       ctx.fill()
     }
 
-    const r = this.layout.ballRadius * (1 - 0.55 * pocketP)
+    const r = this.layout.ballRadius * (1 - 0.52 * pocketP)
     const speed = Math.sqrt(w.bvx * w.bvx + w.bvy * w.bvy)
-    const stretch = 1 + Math.min(0.24, speed / 1450)
+    const stretch = 1 + Math.min(0.22, speed / 1450)
     const squash = 1 / Math.sqrt(stretch)
     const angle = Math.atan2(w.bvy, w.bvx)
 
-    // 盘面投影（立体感来源）
     if (!inPocket) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.38)'
       ctx.beginPath()
-      ctx.arc(w.bx + 2.5, w.by + 3.8, r * 0.96, 0, Math.PI * 2)
+      ctx.arc(w.bx + 2.4, w.by + 3.6, r * 0.96, 0, Math.PI * 2)
       ctx.fill()
     }
 
@@ -759,14 +821,12 @@ export class Renderer {
     ctx.arc(0, 0, r, 0, Math.PI * 2)
     ctx.fill()
 
-    // 细微金属高光边缘
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'
-    ctx.lineWidth = 0.8
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)'
+    ctx.lineWidth = 0.9
     ctx.stroke()
     ctx.restore()
   }
 
-  /** 右侧拟真蓄力刻度条 */
   private drawPowerGauge(): void {
     const ctx = this.ctx
     const L = this.layout
@@ -775,43 +835,33 @@ export class Renderer {
     const y = Math.round(L.height * 0.25)
 
     ctx.save()
-    ctx.fillStyle = 'rgba(12, 11, 10, 0.72)'
+    ctx.fillStyle = 'rgba(10, 18, 34, 0.78)'
     ctx.beginPath()
     ctx.roundRect(x - 2, y - 2, 12, h + 4, 6)
     ctx.fill()
-    ctx.strokeStyle = 'rgba(212, 175, 89, 0.55)'
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'
     ctx.lineWidth = 1
     ctx.stroke()
 
     const p = Math.max(0, Math.min(1, this.chargePower))
     const grad = ctx.createLinearGradient(x, y + h, x, y)
-    grad.addColorStop(0, '#52c49b')
-    grad.addColorStop(0.55, '#f5c654')
-    grad.addColorStop(1, '#e8523f')
+    grad.addColorStop(0, '#24b88a')
+    grad.addColorStop(0.55, '#ffca47')
+    grad.addColorStop(1, '#ff5938')
     ctx.fillStyle = grad
     ctx.beginPath()
     ctx.roundRect(x, y + h * (1 - p), 8, Math.max(2, h * p), 4)
     ctx.fill()
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    for (let i = 1; i < 4; i++) {
-      ctx.moveTo(x, y + (h / 4) * i)
-      ctx.lineTo(x + 8, y + (h / 4) * i)
-    }
-    ctx.stroke()
     ctx.restore()
   }
 
-  /** 柜面玻璃微弱斜向反光 */
-  private drawGlassSheen(): void {
+  private drawGlassHighlight(): void {
     const ctx = this.ctx
     const L = this.layout
-    const sheen = ctx.createLinearGradient(0, 0, L.width * 0.85, L.height * 0.55)
-    sheen.addColorStop(0, 'rgba(255, 248, 232, 0.045)')
-    sheen.addColorStop(0.32, 'rgba(255, 248, 232, 0.015)')
-    sheen.addColorStop(0.5, 'rgba(255, 248, 232, 0)')
+    const sheen = ctx.createLinearGradient(0, 0, L.width * 0.85, L.height * 0.5)
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.065)')
+    sheen.addColorStop(0.3, 'rgba(255, 255, 255, 0.02)')
+    sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0)')
     ctx.fillStyle = sheen
     ctx.fillRect(0, 0, L.width, L.height)
   }

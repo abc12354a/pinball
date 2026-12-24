@@ -70,8 +70,7 @@ export default function SpringPlunger({ active, onPowerChange, onLaunch }: Sprin
       if (finalPower >= 0.14) {
         onLaunch(finalPower)
       } else if (dist < 10) {
-        // 轻点快捷发射
-        onLaunch(0.7)
+        onLaunch(0.68)
       }
 
       setIsSnapping(true)
@@ -93,7 +92,7 @@ export default function SpringPlunger({ active, onPowerChange, onLaunch }: Sprin
       aria-valuemax={100}
       aria-valuenow={Math.round(power * 100)}
       aria-disabled={!active}
-      className={`plunger-dock ${active ? '' : 'locked'} ${isPulling ? 'pulling' : ''} ${
+      className={`plunger-rail ${active ? 'active' : 'locked'} ${isPulling ? 'pulling' : ''} ${
         isSnapping ? 'snapping' : ''
       }`}
       onPointerDown={handlePointerDown}
@@ -101,45 +100,43 @@ export default function SpringPlunger({ active, onPowerChange, onLaunch }: Sprin
       onPointerUp={finishPull}
       onPointerCancel={finishPull}
     >
-      <div className="plunger-body">
-        <div className="plunger-leds" aria-hidden="true">
-          {Array.from({ length: NUM_LEDS }).map((_, idx) => {
-            const fromBottom = NUM_LEDS - 1 - idx
-            const threshold = fromBottom / NUM_LEDS
-            const isLit = active && power > threshold
-            const zone = idx < 2 ? 'high' : idx < 5 ? 'mid' : 'low'
-            return <span key={idx} className={`plunger-led ${isLit ? 'lit' : ''} ${zone}`} />
-          })}
+      <div className="plunger-leds" aria-hidden="true">
+        {Array.from({ length: NUM_LEDS }).map((_, idx) => {
+          const fromBottom = NUM_LEDS - 1 - idx
+          const threshold = fromBottom / NUM_LEDS
+          const isLit = active && power > threshold
+          const zone = idx < 2 ? 'high' : idx < 5 ? 'mid' : 'low'
+          return <span key={idx} className={`plunger-led ${isLit ? 'lit' : ''} ${zone}`} />
+        })}
+      </div>
+
+      <div className="plunger-slot">
+        <div
+          className="plunger-spring"
+          style={{ height: `${springHeight}px` }}
+          aria-hidden="true"
+        >
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <span key={idx} className="plunger-coil" />
+          ))}
         </div>
 
-        <div className="plunger-track">
-          <div
-            className="plunger-spring"
-            style={{ height: `${springHeight}px` }}
-            aria-hidden="true"
-          >
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <span key={idx} className="plunger-coil" />
-            ))}
-          </div>
+        <div
+          className="plunger-shaft"
+          style={{ transform: `translateY(${pullDist * 0.44}px)` }}
+          aria-hidden="true"
+        />
 
-          <div
-            className="plunger-shaft"
-            style={{ transform: `translateY(${pullDist * 0.45}px)` }}
-            aria-hidden="true"
-          />
-
-          <div
-            className="plunger-knob"
-            style={{ transform: `translateY(${pullDist * 0.48}px)` }}
-          >
-            {active ? (power > 0.05 ? `${Math.round(power * 100)}` : 'PULL') : 'LOCK'}
-          </div>
+        <div
+          className="plunger-knob"
+          style={{ transform: `translateY(${pullDist * 0.46}px)` }}
+        >
+          {active ? (power > 0.05 ? `${Math.round(power * 100)}` : 'PULL') : 'LOCK'}
         </div>
       </div>
 
       <span className="plunger-caption">
-        {active ? (power > 0.05 ? '松手发射' : '下拉拉杆') : '待命'}
+        {active ? (power > 0.05 ? '松手' : '拉杆') : '待命'}
       </span>
     </div>
   )

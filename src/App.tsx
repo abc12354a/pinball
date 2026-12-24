@@ -42,7 +42,6 @@ export default function App() {
     }, 2200)
   }, [])
 
-  // 初始化 Canvas 2D 引擎 + ResizeObserver + 切页暂停/恢复
   useEffect(() => {
     const canvas = canvasRef.current
     const container = viewportRef.current
@@ -104,12 +103,24 @@ export default function App() {
       const r = store.insert(n)
       if (!r.ok) {
         notify(r.reason ?? '无法投珠', 'warn')
-        return
+        return false
       }
       engineRef.current?.triggerFeeder(n)
+      return true
     },
     [store, notify]
   )
+
+  const handleQuickPlay = useCallback(() => {
+    const eng = engineRef.current
+    if (!eng || eng.sm.phase !== 'IDLE') return
+    soundManager.playCoin()
+    if (insertBalls(CONFIG.bet.min)) {
+      if (eng.sm.canStart) {
+        eng.sm.dispatch({ t: 'CONFIRM_BET' })
+      }
+    }
+  }, [insertBalls])
 
   const handleToggleMode = useCallback(
     (target: GameMode) => {
@@ -136,7 +147,6 @@ export default function App() {
     engineRef.current?.setBallSkin(color, glow)
   }, [])
 
-  // 桌面快捷键：1-4 投珠 / Enter 开始 / Space 按住蓄力松手发射
   useEffect(() => {
     const anyModalOpen = activeModal !== null || (revealingCards !== null && revealingCards.length > 0)
     if (anyModalOpen) return
@@ -164,7 +174,9 @@ export default function App() {
           insertBalls(remain)
         }
       } else if (e.key === 'Enter') {
-        if (eng.sm.canStart) {
+        if (eng.sm.phase === 'IDLE' && eng.sm.ctx.betTotal === 0) {
+          handleQuickPlay()
+        } else if (eng.sm.canStart) {
           soundManager.playCoin()
           eng.sm.dispatch({ t: 'CONFIRM_BET' })
         } else if (eng.sm.phase === 'FIRE' || eng.sm.phase === 'BET_WINDOW') {
@@ -189,7 +201,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [activeModal, revealingCards, insertBalls])
+  }, [activeModal, revealingCards, insertBalls, handleQuickPlay])
 
   const sm = engineRef.current?.sm
   const ctx = sm?.ctx
@@ -199,45 +211,47 @@ export default function App() {
 
   return (
     <div className="arcade-shell">
-      <CabinetMarquee
-        player={player}
-        soundOn={soundOn}
-        onToggleSound={handleToggleSound}
-        onOpenCards={() => setActiveModal('cards')}
-        onOpenMissions={() => setActiveModal('missions')}
-        onOpenSupply={() => setActiveModal('supply')}
-        onOpenSettings={() => setActiveModal('settings')}
-      />
+      <div className="device-chassis">
+        <CabinetMarquee
+          player={player}
+          soundOn={soundOn}
+          onToggleSound={handleToggleSound}
+          onOpenCards={() => setActiveModal('cards')}
+          onOpenMissions={() => setActiveModal('missions')}
+          onOpenSupply={() => setActiveModal('supply')}
+          onOpenSettings={() => setActiveModal('settings')}
+        />
 
-      <main className="cabinet-stage">
-        <section className="cabinet-frame" aria-label="立式弹珠盘面">
-          <div className="cabinet-viewport" ref={viewportRef}>
-            <canvas
-              id="playfield-canvas"
-              ref={canvasRef}
-              className="playfield-canvas"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId)
-                engineRef.current?.handleChargeStart()
-              }}
-              onPointerUp={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                  e.currentTarget.releasePointerCapture(e.pointerId)
-                }
-                engineRef.current?.handleChargeEnd()
-              }}
-              onPointerCancel={() => engineRef.current?.handleChargeEnd()}
-            />
+        <main className="cabinet-stage">
+          <section className="playfield-assembly" aria-label="立式弹珠盘面与拉杆">
+            <div className="cabinet-viewport" ref={viewportRef}>
+              <canvas
+                id="playfield-canvas"
+                ref={canvasRef}
+                className="playfield-canvas"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                  engineRef.current?.handleChargeStart()
+                }}
+                onPointerUp={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId)
+                  }
+                  engineRef.current?.handleChargeEnd()
+                }}
+                onPointerCancel={() => engineRef.current?.handleChargeEnd()}
+              />
 
-            <div className="cabinet-badge-overlay">
-              <span className="live-chip">
-                {player.mode === 'card' ? 'CARD ×3' : 'BALL MODE'}
-              </span>
-              {ctx?.feverActive && (
-                <span className="live-chip fever">
-                  <FlameIcon size={11} /> FEVER
+              <div className="cabinet-badge-overlay">
+                <span className={`live-chip ${player.mode === 'card' ? 'card' : ''}`}>
+                  {player.mode === 'card' ? 'CARD ×3' : 'BALL MODE'}
                 </span>
-              )}
+                {ctx?.feverActive && (
+                  <span className="live-chip fever">
+                    <FlameIcon size={11} /> FEVER
+                  </span>
+                )}
+              </div>
             </div>
 
             <SpringPlunger
@@ -245,25 +259,28 @@ export default function App() {
               onPowerChange={(p) => engineRef.current?.setExternalPower(p)}
               onLaunch={(power) => engineRef.current?.launchWithPower(power)}
             />
-          </div>
-        </section>
+          </section>
 
-        <ControlDeck
-          phase={phase}
-          mult={ctx?.mult ?? 0}
-          betTotal={ctx?.betTotal ?? 0}
-          windowEndTs={ctx?.windowEndTs ?? 0}
-          mode={player.mode}
-          canStart={sm?.canStart ?? false}
-          feverActive={ctx?.feverActive ?? false}
-          comboCount={ctx?.comboCount ?? 0}
-          lastSettle={ctx?.lastSettle ?? null}
-          onInsert={insertBalls}
-          onConfirmBet={() => sm?.dispatch({ t: 'CONFIRM_BET' })}
-          onToggleMode={handleToggleMode}
-          onFire={(power) => engineRef.current?.launchWithPower(power ?? 0.68)}
-        />
-      </main>
+          <ControlDeck
+            phase={phase}
+            mult={ctx?.mult ?? 0}
+            betTotal={ctx?.betTotal ?? 0}
+            windowEndTs={ctx?.windowEndTs ?? 0}
+            mode={player.mode}
+            canStart={sm?.canStart ?? false}
+            feverActive={ctx?.feverActive ?? false}
+            comboCount={ctx?.comboCount ?? 0}
+            lastSettle={ctx?.lastSettle ?? null}
+            onInsert={insertBalls}
+            onQuickPlay={handleQuickPlay}
+            onConfirmBet={() => sm?.dispatch({ t: 'CONFIRM_BET' })}
+            onToggleMode={handleToggleMode}
+            onChargeStart={() => engineRef.current?.handleChargeStart()}
+            onChargeEnd={() => engineRef.current?.handleChargeEnd()}
+            onFire={(power) => engineRef.current?.launchWithPower(power ?? 0.68)}
+          />
+        </main>
+      </div>
 
       <ToastHost toasts={toasts} />
 

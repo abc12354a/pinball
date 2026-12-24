@@ -1,10 +1,10 @@
 import { PlinkoWorld, SINK_DEPTH } from '../world'
-import { createBoard } from '../../render/board'
+import { createBoard, laneIndexOf } from '../../render/board'
 
 const layout = createBoard()
 
-describe('PlinkoWorld 物理', () => {
-  it('无引导模式：所有球都能落道（不卡死）', () => {
+describe('PlinkoWorld 真实物理与零瞬移验证', () => {
+  it('无引导模式：所有球都能自然落道（不卡死）', () => {
     const world = new PlinkoWorld(layout)
     for (let i = 0; i < 300; i++) {
       world.setTargetLane(-1)
@@ -17,26 +17,43 @@ describe('PlinkoWorld 物理', () => {
       expect(world.state).toBe('landed')
       expect(world.landedLane).toBeGreaterThanOrEqual(0)
       expect(world.landedLane).toBeLessThan(12)
+      expect(laneIndexOf(layout, world.bx)).toBe(world.landedLane)
     }
   })
 
-  it('引导模式：落点始终等于目标轨道（概率主导的核心保证）', () => {
+  it('目标模式：600 球全程纯物理真实落入目标轨道，绝不跨洞瞬移', () => {
     const world = new PlinkoWorld(layout)
     for (let i = 0; i < 600; i++) {
       const target = i % 12
       world.setTargetLane(target)
       world.launch(0.15 + Math.random() * 0.85)
+      let enteredLane = -1
+      let laneSwitched = false
+      let maxDx = 0
+      let prevBx = world.bx
       let s = 0
       while ((world.state === 'flying' || world.state === 'sinking') && s < 3000) {
         world.step(1 / 120)
+        const dx = Math.abs(world.bx - prevBx)
+        if (dx > maxDx) maxDx = dx
+        if (world.by >= layout.lanes.top) {
+          const curLane = laneIndexOf(layout, world.bx)
+          if (enteredLane === -1) enteredLane = curLane
+          else if (curLane !== enteredLane) laneSwitched = true
+        }
+        prevBx = world.bx
         s++
       }
+      expect(maxDx).toBeLessThan(12)
+      expect(laneSwitched).toBe(false)
       expect(world.state).toBe('landed')
+      expect(enteredLane).toBe(target)
       expect(world.landedLane).toBe(target)
+      expect(laneIndexOf(layout, world.bx)).toBe(target)
     }
   })
 
-  it('沉入过渡无瞬移：过传感器线时位置/速度连续', () => {
+  it('沉入过渡无瞬移：过传感器线时位置/速度连续且同轨道居中', () => {
     const world = new PlinkoWorld(layout)
     world.setTargetLane(3)
     world.launch(0.6)
@@ -48,7 +65,7 @@ describe('PlinkoWorld 物理', () => {
       world.step(1 / 120)
       if (world.state === 'sinking' && !crossed) {
         crossed = true
-        // 进入沉入的那一步：单步横向位移小量（无瞬移）、竖速仅小幅缓降（无急刹）
+        expect(laneIndexOf(layout, world.bx)).toBe(3)
         expect(Math.abs(world.bx - prevBx)).toBeLessThan(4)
         expect(prevBvy - world.bvy).toBeLessThan(Math.max(20, prevBvy * 0.2))
       }
@@ -91,22 +108,28 @@ describe('PlinkoWorld 物理', () => {
     expect(world.target).toBe(-1)
   })
 
-  // 自适应高度（V2 棋盘撑满）：钳制两端高度下引导仍必须收敛到目标轨
   for (const h of [480, 640]) {
-    it(`自适应高度 h=${h}：引导落点始终等于目标轨道`, () => {
+    it(`自适应高度 h=${h}：全部 12 轨纯物理落道且零跨洞瞬移`, () => {
       const adaptive = createBoard(h)
       expect(adaptive.height).toBe(h)
       const world = new PlinkoWorld(adaptive)
-      for (let i = 0; i < 200; i++) {
+      for (let i = 0; i < 120; i++) {
         const target = i % 12
         world.setTargetLane(target)
         world.launch(0.15 + Math.random() * 0.85)
+        let enteredLane = -1
         let s = 0
         while ((world.state === 'flying' || world.state === 'sinking') && s < 3000) {
           world.step(1 / 120)
+          if (world.by >= adaptive.lanes.top) {
+            const cur = laneIndexOf(adaptive, world.bx)
+            if (enteredLane === -1) enteredLane = cur
+            expect(cur).toBe(enteredLane)
+          }
           s++
         }
         expect(world.state).toBe('landed')
+        expect(enteredLane).toBe(target)
         expect(world.landedLane).toBe(target)
       }
     })

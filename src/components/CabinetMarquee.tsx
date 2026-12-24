@@ -6,7 +6,6 @@ import {
   PinballLogoIcon,
   SlidersIcon,
   SteelBallIcon,
-  SupplyIcon,
   TrophyIcon,
   VolumeOffIcon,
   VolumeOnIcon
@@ -51,14 +50,14 @@ export default function CabinetMarquee({
           type="button"
           className="brand-emblem"
           onClick={onOpenMissions}
-          aria-label="打开机师成就与任务"
+          aria-label="打开机师档案与成就"
         >
-          <PinballLogoIcon size={18} />
+          <PinballLogoIcon size={19} />
         </button>
         <div className="brand-copy">
           <h1 className="brand-title">
             <span>弹珠堂</span>
-            <span className="brand-en">PINBALL HALL</span>
+            <span className="brand-tag">NO.04</span>
           </h1>
           <span className="pilot-meta">
             Lv.{level} · {player.title}
@@ -66,11 +65,11 @@ export default function CabinetMarquee({
         </div>
       </div>
 
-      <div className="vault-cluster">
+      <div className="vault-oled" aria-label="资产余额显示">
         <button
           id="btn-balls-vault"
           type="button"
-          className="vault-pill"
+          className="vault-item"
           onClick={onOpenSupply}
           aria-label="弹珠余额与补给"
         >
@@ -81,14 +80,16 @@ export default function CabinetMarquee({
           </span>
         </button>
 
+        <span className="vault-divider" aria-hidden="true" />
+
         <button
           id="btn-points-vault"
           type="button"
-          className="vault-pill"
+          className="vault-item"
           onClick={onOpenCards}
-          aria-label="积分余额与卡册"
+          aria-label="积分与卡册"
         >
-          <GemIcon size={14} style={{ color: 'var(--jade-bright)' }} />
+          <GemIcon size={14} style={{ color: '#45d4a3' }} />
           <span className="vault-value tabular">{player.points}</span>
         </button>
       </div>
@@ -118,17 +119,6 @@ export default function CabinetMarquee({
         </button>
 
         <button
-          id="nav-supply"
-          type="button"
-          className="nav-btn"
-          onClick={onOpenSupply}
-          aria-label="弹珠补给站"
-        >
-          <SupplyIcon size={15} />
-          <span className="nav-btn-label">补给</span>
-        </button>
-
-        <button
           id="nav-sound"
           type="button"
           className="nav-btn icon-only"
@@ -144,8 +134,8 @@ export default function CabinetMarquee({
           type="button"
           className="nav-btn icon-only"
           onClick={onOpenSettings}
-          aria-label="设置与玩法规则"
-          title="设置与玩法规则"
+          aria-label="规则与设置"
+          title="规则与设置"
         >
           <SlidersIcon size={15} />
         </button>
