@@ -33,6 +33,7 @@ export default function ModalShell({
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-drag-handle" aria-hidden="true" />
         <div className="modal-header">
           <h2 className="modal-title">
             {icon && <span className="modal-title-icon">{icon}</span>}

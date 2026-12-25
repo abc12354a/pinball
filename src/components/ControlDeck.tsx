@@ -246,11 +246,11 @@ export default function ControlDeck({
           }`}
         >
           {isRushActive ? (
-            <span style={{ color: 'var(--marigold-bright)' }}>
+            <span style={{ color: 'var(--md-sys-color-primary)', fontWeight: 700 }}>
               每颗钢珠落入亮灯轨道即刻 +5 珠，零引导纯物理弹跳！
             </span>
           ) : mult > 0 && (phase === 'BET_WINDOW' || phase === 'FIRE' || phase === 'PHYSICS') ? (
-            <span style={{ color: 'var(--marigold-bright)' }}>
+            <span style={{ color: 'var(--md-sys-color-primary)', fontWeight: 700 }}>
               {isDoubleRound
                 ? `命中任一亮灯直接翻倍至 +${betTotal * 2} 珠`
                 : `本局命中预计退珠 +${Math.round(betTotal * mult * (isGoldenBall ? CONFIG.goldenBall.winMult : 1))} 颗${
@@ -285,14 +285,18 @@ export default function ControlDeck({
                 {lastSettle.cards > 0 ? ` · ${lastSettle.cards} 图鉴卡` : ''}
               </span>
             ) : lastSettle.bountyComboTriggered ? (
-              <span style={{ color: '#7dd3fc' }}>
+              <span style={{ color: 'var(--md-sys-color-primary)', fontWeight: 700 }}>
                 电弧三连炸！+{lastSettle.winBalls} 珠
                 {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
               </span>
             ) : lastSettle.collectorSlotHit ? (
-              <span style={{ color: '#45d4a3' }}>翡翠抽卡槽触发！额外收获 1 张图鉴卡</span>
+              <span style={{ color: 'var(--md-sys-color-tertiary)', fontWeight: 700 }}>
+                翡翠抽卡槽触发！额外收获 1 张图鉴卡
+              </span>
             ) : lastSettle.refundedBalls && lastSettle.refundedBalls > 0 ? (
-              <span style={{ color: '#45d4a3' }}>止损返还 +{lastSettle.refundedBalls} 珠</span>
+              <span style={{ color: 'var(--md-sys-color-tertiary)', fontWeight: 700 }}>
+                止损返还 +{lastSettle.refundedBalls} 珠
+              </span>
             ) : (
               <span>未落入亮灯轨道，再试一局</span>
             )

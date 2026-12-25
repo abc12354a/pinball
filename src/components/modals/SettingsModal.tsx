@@ -138,7 +138,7 @@ export default function SettingsModal({
 
           <div className="list-row-card">
             <div className="row-info">
-              <div className="row-title" style={{ color: '#ff9a8f' }}>
+              <div className="row-title" style={{ color: 'var(--md-sys-color-error)' }}>
                 重置本地存档
               </div>
               <div className="row-sub">

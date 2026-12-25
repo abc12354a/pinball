@@ -59,7 +59,7 @@ export default function CabinetMarquee({
           id="btn-machine-switcher"
           type="button"
           className="brand-emblem"
-          style={{ borderBottom: `2.5px solid ${machine.accentHex}` }}
+          style={{ boxShadow: `inset 0 0 0 2px ${machine.accentHex}` }}
           onClick={onOpenMachines}
           aria-label={`切换机台（当前 ${machine.code} ${machine.name}）`}
           title={`切换机台（当前 ${machine.code} ${machine.name}）`}
@@ -128,7 +128,7 @@ export default function CabinetMarquee({
           onClick={onOpenCards}
           aria-label="积分与卡册"
         >
-          <GemIcon size={14} style={{ color: '#45d4a3' }} />
+          <GemIcon size={14} style={{ color: 'var(--md-sys-color-tertiary)' }} />
           <span className="vault-value tabular">{player.points}</span>
         </button>
       </div>

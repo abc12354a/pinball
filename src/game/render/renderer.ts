@@ -347,7 +347,7 @@ export class Renderer {
     ctx.fillStyle = '#fff9eb'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = '800 10px "Space Grotesk", "Noto Sans SC", sans-serif'
+    ctx.font = '800 10px "Roboto", "Noto Sans SC", sans-serif'
     ctx.fillText('⚡ FEVER RUSH · 十连珠狂潮 ⚡', L.width * 0.5, 67)
     ctx.restore()
   }
@@ -396,7 +396,7 @@ export class Renderer {
 
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = '800 8px "JetBrains Mono", "Noto Sans SC", monospace'
+    ctx.font = '800 8px "Roboto Mono", "Noto Sans SC", monospace'
     ctx.fillStyle = flash > 0.1 ? '#ffffff' : textColor
     ctx.fillText(`+${CONFIG.bonusGate.multBonus}×`, x, y - 10)
     ctx.restore()
@@ -520,7 +520,7 @@ export class Renderer {
 
     ctx.fillStyle = 'rgba(246, 240, 224, 0.28)'
     ctx.textAlign = 'center'
-    ctx.font = '700 9px "Space Grotesk", sans-serif'
+    ctx.font = '700 9px "Roboto", sans-serif'
     ctx.fillText(m.stencil, cx, 34)
     ctx.restore()
   }
@@ -596,7 +596,7 @@ export class Renderer {
     ctx.save()
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = '800 8.5px "JetBrains Mono", "Noto Sans SC", monospace'
+    ctx.font = '800 8.5px "Roboto Mono", "Noto Sans SC", monospace'
     ctx.fillStyle = isLit
       ? '#fff9e6'
       : isCollectorSlot
@@ -924,12 +924,12 @@ export class Renderer {
 
     ctx.translate(cx, cy - 4 + offsetY)
     ctx.scale(scale, scale)
-    ctx.font = `800 ${Math.round(ph * 0.56)}px "JetBrains Mono", "Space Grotesk", monospace`
+    ctx.font = `800 ${Math.round(ph * 0.56)}px "Roboto Mono", "Roboto", monospace`
     ctx.fillStyle = rolling ? '#1a202c' : '#e8492a'
     ctx.fillText(`${value}×`, 0, 0)
 
     ctx.scale(1 / scale, 1 / scale)
-    ctx.font = `700 ${Math.round(ph * 0.14)}px "Space Grotesk", "Noto Sans SC", sans-serif`
+    ctx.font = `700 ${Math.round(ph * 0.14)}px "Roboto", "Noto Sans SC", sans-serif`
     ctx.fillStyle = '#566073'
     ctx.fillText(rolling ? 'ROLLING MULTIPLIER' : 'LOCKED · 目标轨道已亮灯', 0, ph * 0.34)
     ctx.restore()
@@ -944,7 +944,7 @@ export class Renderer {
     ctx.globalAlpha = alpha
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = `800 ${Math.round(L.height * 0.064)}px "JetBrains Mono", "Noto Sans SC", sans-serif`
+    ctx.font = `800 ${Math.round(L.height * 0.064)}px "Roboto Mono", "Noto Sans SC", sans-serif`
     ctx.fillStyle = '#ffca47'
     ctx.shadowColor = 'rgba(0, 0, 0, 0.75)'
     ctx.shadowBlur = 14
@@ -1219,7 +1219,7 @@ export class Renderer {
     ctx.fillStyle = '#fff9eb'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.font = '800 10px "JetBrains Mono", "Noto Sans SC", sans-serif'
+    ctx.font = '800 10px "Roboto Mono", "Noto Sans SC", sans-serif'
     ctx.fillText('⚡ REACH · 听牌', L.width * 0.5, 72.5)
     ctx.restore()
   }

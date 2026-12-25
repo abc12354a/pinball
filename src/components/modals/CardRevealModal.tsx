@@ -111,7 +111,7 @@ export default function CardRevealModal({ cardIds, onClose }: CardRevealModalPro
                   <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.12em' }}>
                     PINBALL
                   </span>
-                  <span style={{ fontSize: '10px', color: 'var(--ink-muted)' }}>点击翻开</span>
+                  <span style={{ fontSize: '10px', color: 'rgba(255, 255, 255, 0.82)' }}>点击翻开</span>
                 </div>
 
                 <div className={`flip-face flip-front r-${card.rarity}`}>

@@ -1,60 +1,96 @@
 :root {
-  /* ── Studio & Ceramic Hardware Surfaces (Teenage Engineering × Braun Ivory) ── */
-  --bg-studio: #eae4d8;
-  --bg-chassis: #f7f4ec;
-  --bg-chassis-edge: #e9e2d3;
-  --bg-keycap: #ffffff;
-  --bg-keycap-side: #d5ccb9;
-  --bg-recess: #141b28;
-  --bg-recess-soft: #1d2738;
-  --bg-playfield: #101d34;
+  /* ── Android Material Design 3 (Material You) Light Color Scheme ── */
+  --md-sys-color-primary: #0b57d0;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #d3e3fd;
+  --md-sys-color-on-primary-container: #041e49;
 
-  /* ── Tactile Lines & Borders ── */
-  --hairline: rgba(34, 42, 58, 0.12);
-  --hairline-strong: rgba(34, 42, 58, 0.22);
-  --bezel-rim: #d7cebc;
+  --md-sys-color-secondary: #4a607a;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #c2e7ff;
+  --md-sys-color-on-secondary-container: #001d35;
 
-  /* ── Signal Accents: Vermilion, Marigold, Cobalt & Emerald ── */
-  --vermilion: #e8492a;
-  --vermilion-bright: #ff6242;
-  --vermilion-deep: #b32f15;
-  --vermilion-soft: rgba(232, 73, 42, 0.12);
+  --md-sys-color-tertiary: #006a60;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #c4eed0;
+  --md-sys-color-on-tertiary-container: #072711;
 
-  --marigold: #f0a500;
-  --marigold-bright: #ffca47;
-  --marigold-deep: #a86c00;
-  --marigold-soft: rgba(240, 165, 0, 0.14);
+  --md-sys-color-amber: #8f4e00;
+  --md-sys-color-amber-container: #ffdf9e;
+  --md-sys-color-on-amber-container: #2e1500;
 
-  --cobalt: #1f4f9c;
-  --cobalt-bright: #2f69c4;
-  --cobalt-deep: #14366e;
+  --md-sys-color-error: #b3261e;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #f9dedc;
+  --md-sys-color-on-error-container: #410e0b;
 
-  --jade: #159970;
-  --jade-bright: #24b88a;
-  --jade-soft: rgba(21, 153, 112, 0.12);
+  /* ── M3 Tonal Surface Ladder ── */
+  --md-sys-color-background: #f0f4f9;
+  --md-sys-color-surface: #fafbfd;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f3f6fc;
+  --md-sys-color-surface-container: #edf2fa;
+  --md-sys-color-surface-container-high: #e6ecf5;
+  --md-sys-color-surface-container-highest: #dde3ee;
 
-  /* ── Ink Hierarchy (High Contrast on Ivory & Inside OLED) ── */
-  --ink-primary: #1a202c;
-  --ink-secondary: #566073;
-  --ink-muted: #848d9e;
-  --ink-oled: #f6f2e8;
-  --ink-oled-dim: #9aa7bf;
+  --md-sys-color-on-surface: #1f1f1f;
+  --md-sys-color-on-surface-variant: #444746;
+  --md-sys-color-outline: #747775;
+  --md-sys-color-outline-variant: #c4c7c5;
 
-  /* ── Typography ── */
-  --font-sans: 'Space Grotesk', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Space Grotesk', ui-monospace, monospace;
+  --md-sys-color-inverse-surface: #303030;
+  --md-sys-color-inverse-on-surface: #f2f2f2;
+  --md-sys-color-inverse-primary: #a8c7fa;
 
-  /* ── Radii & Tactile Elevation ── */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
-  --radius-xl: 26px;
-  --radius-pill: 999px;
+  /* ── M3 Elevation Shadows ── */
+  --md-sys-elevation-1: 0 1px 2px rgba(0, 0, 0, 0.14), 0 1px 3px 1px rgba(0, 0, 0, 0.08);
+  --md-sys-elevation-2: 0 1px 2px rgba(0, 0, 0, 0.16), 0 2px 6px 2px rgba(0, 0, 0, 0.09);
+  --md-sys-elevation-3: 0 4px 8px 3px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.18);
 
-  --shadow-device:
-    0 24px 56px rgba(24, 33, 52, 0.16),
-    0 6px 18px rgba(24, 33, 52, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow-key: 0 3px 0 #cfc6b4, 0 5px 10px rgba(24, 33, 52, 0.08);
-  --shadow-key-down: 0 1px 0 #cfc6b4, 0 2px 4px rgba(24, 33, 52, 0.08);
+  /* ── M3 Shape Scale ── */
+  --md-sys-shape-xs: 4px;
+  --md-sys-shape-sm: 8px;
+  --md-sys-shape-md: 12px;
+  --md-sys-shape-lg: 16px;
+  --md-sys-shape-xl: 28px;
+  --md-sys-shape-full: 9999px;
+
+  /* ── M3 Motion ── */
+  --md-sys-motion-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
+
+  /* ── Android Typography ── */
+  --font-sans: 'Roboto', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, monospace;
+
+  /* ── Semantic Aliases (harmonized for legacy inline references) ── */
+  --bg-studio: var(--md-sys-color-background);
+  --bg-chassis: var(--md-sys-color-surface);
+  --bg-playfield: #0f1b33;
+  --hairline: var(--md-sys-color-outline-variant);
+
+  --vermilion: #d93025;
+  --vermilion-bright: #ea4335;
+  --vermilion-deep: #b3261e;
+  --vermilion-soft: var(--md-sys-color-error-container);
+
+  --marigold: #e37400;
+  --marigold-bright: #f9ab00;
+  --marigold-deep: #8f4e00;
+  --marigold-soft: var(--md-sys-color-amber-container);
+
+  --cobalt: var(--md-sys-color-primary);
+  --cobalt-bright: #1b6ef3;
+  --cobalt-deep: #0842a0;
+
+  --jade: var(--md-sys-color-tertiary);
+  --jade-bright: #188038;
+  --jade-soft: var(--md-sys-color-tertiary-container);
+
+  --brass-bright: #e37400;
+
+  --ink-primary: var(--md-sys-color-on-surface);
+  --ink-secondary: var(--md-sys-color-on-surface-variant);
+  --ink-muted: #5f6368;
+  --radius-pill: var(--md-sys-shape-full);
 }
