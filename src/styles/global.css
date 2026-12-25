@@ -285,8 +285,8 @@ button:focus-visible {
   min-height: 0;
   border-radius: 24px;
   overflow: hidden;
-  background-color: var(--bg-playfield);
-  border: 1px solid var(--md-sys-color-outline-variant);
+  background-color: var(--md-sys-color-surface-container-low);
+  border: 1px solid rgba(196, 199, 197, 0.72);
   box-shadow: var(--md-sys-elevation-2);
 }
 
@@ -326,191 +326,35 @@ button:focus-visible {
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  background: rgba(15, 27, 51, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #f8fafc;
-  backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(196, 199, 197, 0.85);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-1);
+  backdrop-filter: blur(6px);
 }
 
 .live-chip.card {
   background-color: var(--md-sys-color-tertiary);
-  border-color: rgba(196, 238, 208, 0.45);
+  border-color: transparent;
   color: #ffffff;
 }
 
 .live-chip.fever {
   background-color: var(--vermilion);
-  border-color: rgba(255, 255, 255, 0.35);
+  border-color: transparent;
   color: #ffffff;
 }
 
 .live-chip.gold {
-  background: rgba(28, 20, 10, 0.86);
-  border-color: rgba(255, 223, 158, 0.7);
-  color: #ffdf9e;
+  background-color: var(--md-sys-color-amber-container);
+  border-color: rgba(143, 78, 0, 0.25);
+  color: var(--md-sys-color-on-amber-container);
 }
 
 .live-chip.gold.ready {
-  background-color: #d97706;
-  border-color: #fff3b0;
+  background-color: #e37400;
+  border-color: transparent;
   color: #ffffff;
-}
-
-/* M3 Vertical Slider Plunger Channel */
-.plunger-rail {
-  width: 52px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 6px 10px;
-  border-radius: 26px;
-  background-color: var(--md-sys-color-surface-container-high);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  touch-action: none;
-  cursor: grab;
-  transition: background-color 0.16s var(--md-sys-motion-standard), border-color 0.16s var(--md-sys-motion-standard);
-}
-
-.plunger-rail.active {
-  border-color: var(--md-sys-color-primary);
-  background-color: #e8f0fe;
-}
-
-.plunger-rail.pulling {
-  cursor: grabbing;
-  border-color: var(--vermilion);
-  background-color: var(--md-sys-color-error-container);
-}
-
-.plunger-rail.locked {
-  opacity: 0.56;
-  cursor: default;
-}
-
-.plunger-leds {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  align-items: center;
-  margin-bottom: auto;
-  padding-top: 4px;
-}
-
-.plunger-led {
-  width: 18px;
-  height: 4px;
-  border-radius: var(--md-sys-shape-full);
-  background-color: rgba(116, 119, 117, 0.24);
-  transition: background-color 0.08s ease;
-}
-
-.plunger-led.lit.low {
-  background-color: var(--md-sys-color-tertiary);
-}
-
-.plunger-led.lit.mid {
-  background-color: var(--marigold);
-}
-
-.plunger-led.lit.high {
-  background-color: var(--vermilion);
-}
-
-.plunger-slot {
-  position: relative;
-  width: 32px;
-  height: 118px;
-  border-radius: var(--md-sys-shape-full);
-  background-color: var(--md-sys-color-surface-container-highest);
-  border: 1px solid rgba(116, 119, 117, 0.35);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 6px;
-}
-
-.plunger-spring {
-  position: absolute;
-  top: 7px;
-  width: 16px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  pointer-events: none;
-  transition: height 0.04s linear;
-}
-
-.plunger-rail.snapping .plunger-spring {
-  transition: height 0.24s var(--md-sys-motion-emphasized);
-}
-
-.plunger-coil {
-  height: 3px;
-  width: 100%;
-  border-radius: var(--md-sys-shape-full);
-  background-color: var(--md-sys-color-secondary);
-}
-
-.plunger-shaft {
-  width: 5px;
-  height: 64px;
-  border-radius: var(--md-sys-shape-full);
-  background-color: var(--md-sys-color-outline);
-  transition: transform 0.04s linear;
-}
-
-.plunger-knob {
-  position: absolute;
-  bottom: 4px;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--md-sys-shape-full);
-  background-color: var(--md-sys-color-primary);
-  border: 2px solid #ffffff;
-  box-shadow: var(--md-sys-elevation-3);
-  display: grid;
-  place-items: center;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  color: #ffffff;
-  transition: transform 0.04s linear, background-color 0.16s var(--md-sys-motion-standard);
-}
-
-.plunger-rail.active .plunger-knob,
-.plunger-rail.pulling .plunger-knob {
-  background-color: var(--vermilion);
-}
-
-.plunger-rail.snapping .plunger-shaft,
-.plunger-rail.snapping .plunger-knob {
-  transition: transform 0.24s var(--md-sys-motion-emphasized);
-}
-
-.plunger-rail.locked .plunger-knob {
-  background-color: var(--md-sys-color-outline);
-  box-shadow: var(--md-sys-elevation-1);
-}
-
-.plunger-caption {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--md-sys-color-primary);
-  letter-spacing: 0.01em;
-  text-align: center;
-}
-
-.plunger-rail.active .plunger-caption,
-.plunger-rail.pulling .plunger-caption {
-  color: var(--vermilion);
-}
-
-.plunger-rail.locked .plunger-caption {
-  color: var(--md-sys-color-outline);
 }
 
 /* ── Right: Material 3 Control Deck ── */
@@ -789,7 +633,7 @@ button:focus-visible {
   cursor: not-allowed;
 }
 
-/* 4. M3 Filled Pill Button / Extended FAB */
+/* 4. M3 Filled Pill Button with Animated Hold-to-Charge Bar */
 .hero-action-group {
   display: flex;
   flex-direction: column;
@@ -797,7 +641,9 @@ button:focus-visible {
 }
 
 .hero-push-btn {
-  height: 52px;
+  position: relative;
+  overflow: hidden;
+  height: 54px;
   width: 100%;
   border-radius: var(--md-sys-shape-full);
   font-size: 15px;
@@ -807,7 +653,59 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: background-color 0.15s var(--md-sys-motion-standard), box-shadow 0.15s var(--md-sys-motion-standard), transform 0.1s var(--md-sys-motion-standard);
+  touch-action: none;
+  transition: background-color 0.16s var(--md-sys-motion-standard), box-shadow 0.16s var(--md-sys-motion-standard), transform 0.12s var(--md-sys-motion-standard);
+}
+
+.hero-btn-content {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.hero-charge-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #1b6ef3 0%, #f9ab00 56%, #d93025 100%);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.hero-charge-shimmer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.36) 48%,
+    transparent 76%
+  );
+  background-size: 200% 100%;
+  animation: charge-shimmer 0.85s linear infinite;
+}
+
+.hero-power-badge {
+  padding: 3px 9px;
+  border-radius: var(--md-sys-shape-full);
+  background-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  transition: background-color 0.14s ease, transform 0.14s ease;
+}
+
+.hero-power-badge.live {
+  background-color: rgba(255, 255, 255, 0.94);
+  color: #1f1f1f;
+  transform: scale(1.06);
 }
 
 .hero-push-btn.quick-play {
@@ -826,25 +724,45 @@ button:focus-visible {
   box-shadow: var(--md-sys-elevation-1);
 }
 
-.hero-push-btn.start,
-.hero-push-btn.fire {
+.hero-push-btn.start {
   background-color: var(--vermilion);
   color: #ffffff;
   box-shadow: var(--md-sys-elevation-2);
 }
 
-.hero-push-btn.start:hover,
-.hero-push-btn.fire:hover {
+.hero-push-btn.start:hover {
   background-color: var(--vermilion-bright);
   box-shadow: var(--md-sys-elevation-3);
 }
 
-.hero-push-btn.start:active,
-.hero-push-btn.fire:active,
-.hero-push-btn.charging {
+.hero-push-btn.fire {
+  background-color: var(--md-sys-color-primary);
+  color: #ffffff;
+  box-shadow: var(--md-sys-elevation-2);
+}
+
+.hero-push-btn.fire.ready-pulse {
+  animation: ready-breathe 2s var(--md-sys-motion-standard) infinite;
+}
+
+.hero-push-btn.fire:hover {
+  background-color: var(--cobalt-bright);
+  box-shadow: var(--md-sys-elevation-3);
+}
+
+.hero-push-btn.fire.charging {
+  background-color: #1c2c4a;
   transform: scale(0.985);
-  background-color: var(--vermilion-deep);
-  box-shadow: var(--md-sys-elevation-1);
+  animation: none;
+  box-shadow: 0 0 0 4px rgba(11, 87, 208, 0.24), var(--md-sys-elevation-3);
+}
+
+.hero-push-btn.fire.charging.tier-mid {
+  box-shadow: 0 0 0 5px rgba(249, 171, 0, 0.34), var(--md-sys-elevation-3);
+}
+
+.hero-push-btn.fire.charging.tier-high {
+  box-shadow: 0 0 0 6px rgba(217, 48, 37, 0.38), var(--md-sys-elevation-3);
 }
 
 .hero-push-btn.busy {
@@ -853,6 +771,24 @@ button:focus-visible {
   opacity: 0.72;
   box-shadow: none;
   cursor: default;
+}
+
+@keyframes charge-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes ready-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(11, 87, 208, 0.32), var(--md-sys-elevation-2);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(11, 87, 208, 0), var(--md-sys-elevation-3);
+  }
 }
 
 .kbd-hints {
@@ -883,10 +819,10 @@ button:focus-visible {
   color: var(--md-sys-color-on-surface);
 }
 
-/* ── M3 Inverse-Surface Snackbar ── */
+/* ── Top-Center M3 Elevated Toast Notifications ── */
 .toast-stack {
   position: fixed;
-  bottom: max(20px, env(safe-area-inset-bottom));
+  top: max(16px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 90;
@@ -894,37 +830,38 @@ button:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: min(calc(100vw - 32px), 440px);
+  width: min(calc(100vw - 28px), 440px);
   pointer-events: none;
 }
 
 .toast-pill {
   width: fit-content;
   max-width: 100%;
-  padding: 12px 18px;
-  border-radius: var(--md-sys-shape-sm);
+  padding: 10px 18px;
+  border-radius: var(--md-sys-shape-full);
   background-color: var(--md-sys-color-inverse-surface);
   color: var(--md-sys-color-inverse-on-surface);
-  border-left: 4px solid var(--md-sys-color-inverse-primary);
-  font-size: 13.5px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1.4;
   box-shadow: var(--md-sys-elevation-3);
-  animation: snackbar-in 0.2s var(--md-sys-motion-emphasized);
+  animation: toast-in 0.2s var(--md-sys-motion-emphasized);
 }
 
 .toast-pill.warn {
-  border-left-color: #f2b8b5;
+  background-color: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-error);
 }
 
 .toast-pill.success {
-  border-left-color: #6dd58c;
+  background-color: var(--md-sys-color-tertiary);
+  color: var(--md-sys-color-on-tertiary);
 }
 
-@keyframes snackbar-in {
+@keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(-10px) scale(0.96);
   }
   to {
     opacity: 1;
@@ -1617,7 +1554,7 @@ button:focus-visible {
 .machine-swatch-code {
   font-size: 11px;
   font-weight: 700;
-  color: #f8fafc;
+  color: var(--md-sys-color-on-surface);
   letter-spacing: 0.04em;
 }
 
@@ -1803,24 +1740,6 @@ button:focus-visible {
 
   .cabinet-viewport {
     border-radius: 20px;
-  }
-
-  .plunger-rail {
-    width: 44px;
-    padding: 8px 4px;
-    border-radius: 22px;
-    gap: 6px;
-  }
-
-  .plunger-slot {
-    width: 28px;
-    height: 100px;
-  }
-
-  .plunger-knob {
-    width: 32px;
-    height: 32px;
-    font-size: 8px;
   }
 
   .operator-deck {

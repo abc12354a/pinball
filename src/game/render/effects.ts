@@ -75,7 +75,7 @@ export class ParticlePool {
     x: number,
     y: number,
     count: number,
-    colors: string[] = ['#f5d276', '#e8523f', '#fff3d4', '#52c49b']
+    colors: string[] = ['#0b57d0', '#d93025', '#f9ab00', '#006a60']
   ): void {
     let spawned = 0
     for (let i = 0; i < this.pool.length && spawned < count; i++) {
@@ -92,7 +92,7 @@ export class ParticlePool {
       p.vy = Math.sin(a) * speed - 65
       p.maxLife = 0.48 + Math.random() * 0.42
       p.life = p.maxLife
-      p.size = 1.8 + Math.random() * 2.8
+      p.size = 2 + Math.random() * 2.8
       p.color = colors[(Math.random() * colors.length) | 0]
       spawned++
     }
@@ -115,15 +115,15 @@ export class ParticlePool {
       p.vy = Math.sin(a) * speed
       p.maxLife = 0.14 + Math.random() * 0.12
       p.life = p.maxLife
-      p.size = 1.3 + Math.random() * 1.8
-      p.color = Math.random() > 0.3 ? '#fff4cc' : '#e5b24c'
+      p.size = 1.6 + Math.random() * 1.8
+      p.color = Math.random() > 0.35 ? '#0b57d0' : '#f9ab00'
       spawned++
     }
   }
 
   confetti(width: number, count = 35): void {
     let spawned = 0
-    const colors = ['#f5d276', '#e8523f', '#f7efe0', '#52c49b', '#d98a36']
+    const colors = ['#0b57d0', '#d93025', '#f9ab00', '#006a60', '#6750a4']
     for (let i = 0; i < this.pool.length && spawned < count; i++) {
       const p = this.pool[i]
       if (p.active) continue
@@ -215,13 +215,13 @@ export class FloatingTextPool {
         vy: 0,
         life: 0,
         maxLife: 1,
-        color: '#f5d276',
+        color: '#0b57d0',
         size: 18
       })
     }
   }
 
-  spawn(text: string, x: number, y: number, color = '#f5d276', size = 18): void {
+  spawn(text: string, x: number, y: number, color = '#0b57d0', size = 18): void {
     for (let i = 0; i < this.pool.length; i++) {
       const t = this.pool[i]
       if (t.active) continue
@@ -251,16 +251,18 @@ export class FloatingTextPool {
   draw(ctx: CanvasRenderingContext2D): void {
     ctx.save()
     ctx.textAlign = 'center'
+    ctx.lineJoin = 'round'
     for (let i = 0; i < this.pool.length; i++) {
       const t = this.pool[i]
       if (!t.active) continue
       const alpha = Math.max(0, t.life / t.maxLife)
-      const scale = 1 + (1 - alpha) * 0.22
+      const scale = 1 + (1 - alpha) * 0.18
       ctx.globalAlpha = alpha
-      ctx.font = `700 ${Math.round(t.size * scale)}px "Space Grotesk", "Noto Sans SC", sans-serif`
+      ctx.font = `700 ${Math.round(t.size * scale)}px "Roboto", "Noto Sans SC", sans-serif`
+      ctx.lineWidth = 4
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)'
+      ctx.strokeText(t.text, t.x, t.y)
       ctx.fillStyle = t.color
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)'
-      ctx.shadowBlur = 8
       ctx.fillText(t.text, t.x, t.y)
     }
     ctx.restore()

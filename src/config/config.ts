@@ -114,7 +114,7 @@ export const CONFIG = {
     powerBiasMax: 0.12
   },
 
-  /** 4 台风格迥异的可切换实体机台 */
+  /** 4 台风格迥异的可切换实体机台（Material You 动态色彩体系） */
   machines: [
     {
       id: 'classic',
@@ -124,9 +124,9 @@ export const CONFIG = {
       desc: '招牌玩法【鎏金重球 + FEVER十连珠狂潮】：累计投满 150 珠激活炽金重球（命中 1.5× 暴击 + 保底出卡）；达成 3 连胜自动引爆 10 颗纯物理自由钢珠满屏乱舞！',
       unlockPoints: 0,
       signatureFeature: 'golden_rush',
-      stencil: 'TOKYO MECHANICAL · SERIES 04',
-      enamelStops: ['#1f3a66', '#132544', '#0a1428'],
-      accentHex: '#e8492a',
+      stencil: 'MATERIAL PINBALL · NO.04',
+      enamelStops: ['#f6f9ff', '#eaf1fb', '#dce6f7'],
+      accentHex: '#0b57d0',
       multLevels: [2, 4, 6, 8, 10],
       multWeights: [40, 28, 18, 9, 5],
       litPatternByMult: {
@@ -150,9 +150,9 @@ export const CONFIG = {
       desc: '招牌玩法【机械翻牌 JACKPOT 大奖池】：每局投注 8% 注入全局奖池（300 珠起滚）；在单灯高倍档（12×/16×/20×）穿过滑动奖励门并命中亮灯，整座奖池一次倾泻！',
       unlockPoints: 45,
       signatureFeature: 'jackpot',
-      stencil: 'HIGH ROLLER · SERIES 07',
-      enamelStops: ['#591d2e', '#36111c', '#1c080f'],
-      accentHex: '#ff9524',
+      stencil: 'HIGH ROLLER · NO.07',
+      enamelStops: ['#fff7f6', '#fcebe8', '#f6dad5'],
+      accentHex: '#c5221f',
       multLevels: [4, 8, 12, 16, 20],
       multWeights: [38, 28, 18, 10, 6],
       litPatternByMult: {
@@ -176,9 +176,9 @@ export const CONFIG = {
       desc: '招牌玩法【赏金电弧钉 + 双翡翠抽卡槽】：每局随机通电 3 颗电弧钉，擦撞即掉 +2 珠，三连撞炸 +15 珠并送 1 卡；1/12 号轨未中红灯也保底抽 1 张图鉴卡！',
       unlockPoints: 35,
       signatureFeature: 'bounty_slots',
-      stencil: 'COLLECTOR EDITION · SERIES 09',
-      enamelStops: ['#164a3e', '#0d2e27', '#061915'],
-      accentHex: '#24b88a',
+      stencil: 'COLLECTOR · NO.09',
+      enamelStops: ['#f2fbf7', '#e3f5ed', '#cfece0'],
+      accentHex: '#006a60',
       multLevels: [2, 4, 6, 8, 10],
       multWeights: [42, 28, 16, 9, 5],
       litPatternByMult: {
@@ -202,9 +202,9 @@ export const CONFIG = {
       desc: '招牌玩法【台主暗改随机词条】：每局开球自动翻出 1 张机械改装牌（双门齐开 / 倍增 ×1.5 / 宽灯 +2 / 电弧风暴 / 弹跳狂潮），局局都有全新惊喜！',
       unlockPoints: 60,
       signatureFeature: 'modifiers',
-      stencil: 'CHAOS MODIFIED · SERIES 13',
-      enamelStops: ['#2b243f', '#181427', '#0b0913'],
-      accentHex: '#f5a623',
+      stencil: 'CHAOS MOD · NO.13',
+      enamelStops: ['#f8f5ff', '#ede7fb', '#dfd6f7'],
+      accentHex: '#6750a4',
       multLevels: [2, 4, 6, 9, 12],
       multWeights: [38, 28, 18, 10, 6],
       litPatternByMult: {
@@ -467,10 +467,10 @@ export const CONFIG = {
 
   shop: {
     skins: [
-      { id: 'default', name: '镜面精钢', price: 0, color: '#e2e9f0', glow: '#7b8fa3' },
-      { id: 'gold', name: '皇家鎏金', price: 60, color: '#f8d97c', glow: '#c88a1e' },
-      { id: 'neon', name: '赤焰琉璃', price: 120, color: '#ff8a7a', glow: '#d93829' },
-      { id: 'void', name: '翡冷翠玉', price: 180, color: '#7ef2cb', glow: '#1a8f6c' }
+      { id: 'default', name: '镜面精钢', price: 0, color: '#64748b', glow: '#1e293b' },
+      { id: 'gold', name: '皇家鎏金', price: 60, color: '#f59e0b', glow: '#92400e' },
+      { id: 'neon', name: '赤焰琉璃', price: 120, color: '#ef4444', glow: '#991b1b' },
+      { id: 'void', name: '翡冷翠玉', price: 180, color: '#10b981', glow: '#065f46' }
     ],
     packs: [
       { id: 'pack_100', name: '百珠补给箱', balls: 100, costPoints: 120 },

@@ -4,12 +4,14 @@ import type { Phase, SettleResult } from '../game/core/types'
 import { soundManager } from '../audio/soundManager'
 import { BoltIcon, FlameIcon, SparkleIcon } from './Icons'
 
+const CHARGE_PERIOD_MS = 1600
+
 const PHASE_COPY: Record<Phase, string> = {
   IDLE: '待机中 · 可自选筹码或一键开局',
   READY: '已投珠 · 点击开始摇倍数',
-  ROLL_MULT: '机械翻页鼓摇倍中…',
-  BET_WINDOW: '目标灯已亮 · 可加注 / 开道具 / 发射',
-  FIRE: '拉杆 / 按住发射按钮蓄力出球',
+  ROLL_MULT: '倍率转盘摇奖中…',
+  BET_WINDOW: '目标灯已亮 · 可加注 / 开道具 / 长按蓄力发射',
+  FIRE: '长按底部按钮蓄力出球（松手即发）',
   PHYSICS: '真实物理弹跳落道中…',
   SETTLE: '正在结算中奖奖励…',
   BONUS_CHECK: '准备下一局…'
@@ -22,6 +24,8 @@ export interface ControlDeckProps {
   litCount: number
   windowEndTs: number
   canStart: boolean
+  charging: boolean
+  chargeStartTs: number
   feverActive: boolean
   comboCount: number
   isFreeRound: boolean
@@ -49,6 +53,8 @@ export default function ControlDeck({
   litCount,
   windowEndTs,
   canStart,
+  charging,
+  chargeStartTs,
   feverActive,
   comboCount,
   isFreeRound,
@@ -70,7 +76,9 @@ export default function ControlDeck({
 }: ControlDeckProps) {
   const [windowPct, setWindowPct] = useState(0)
   const [holdingFire, setHoldingFire] = useState(false)
+  const [chargePower, setChargePower] = useState(0)
   const holdStartRef = useRef(0)
+  const lastTickBucketRef = useRef(-1)
 
   useEffect(() => {
     if (phase !== 'BET_WINDOW') {
@@ -85,6 +93,33 @@ export default function ControlDeck({
     const timer = window.setInterval(update, 70)
     return () => window.clearInterval(timer)
   }, [phase, windowEndTs])
+
+  const isChargingActive = charging || holdingFire
+
+  useEffect(() => {
+    if (!isChargingActive) {
+      setChargePower(0)
+      lastTickBucketRef.current = -1
+      return
+    }
+    const startTs = chargeStartTs > 0 ? chargeStartTs : holdStartRef.current || Date.now()
+    let rafId = 0
+    const tick = () => {
+      const held = Math.max(0, Date.now() - startTs)
+      const ph = (held % CHARGE_PERIOD_MS) / (CHARGE_PERIOD_MS / 2)
+      const p = Math.max(0, Math.min(1, ph <= 1 ? ph : 2 - ph))
+      setChargePower(p)
+
+      const bucket = Math.floor(p * 7)
+      if (bucket !== lastTickBucketRef.current && held > 90) {
+        lastTickBucketRef.current = bucket
+        soundManager.playRollTick(0.85 + p * 0.65)
+      }
+      rafId = requestAnimationFrame(tick)
+    }
+    rafId = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafId)
+  }, [isChargingActive, chargeStartTs])
 
   const canInsert =
     !isRushActive &&
@@ -109,6 +144,7 @@ export default function ControlDeck({
     e.currentTarget.setPointerCapture(e.pointerId)
     holdStartRef.current = Date.now()
     setHoldingFire(true)
+    soundManager.vibrate('light')
     onChargeStart()
   }
 
@@ -119,9 +155,10 @@ export default function ControlDeck({
     }
     setHoldingFire(false)
     const heldMs = Date.now() - holdStartRef.current
-    if (heldMs < 130) {
+    if (heldMs < 140) {
       onFire(0.68)
     } else {
+      soundManager.vibrate('medium')
       onChargeEnd()
     }
   }
@@ -138,22 +175,25 @@ export default function ControlDeck({
     }
   }
 
+  const chargePct = Math.round(chargePower * 100)
+  const chargeTier = chargePower >= 0.8 ? 'high' : chargePower >= 0.45 ? 'mid' : 'low'
+
   let heroClass = 'busy'
   let heroLabel = '运行中…'
   if (isRushActive) {
     heroClass = 'busy'
     heroLabel = '⚡ FEVER 十连珠狂潮中…'
   } else if (isFirePhase) {
-    heroClass = holdingFire ? 'fire charging' : 'fire'
-    heroLabel = holdingFire
-      ? '松手发射母球'
+    heroClass = isChargingActive ? `fire charging tier-${chargeTier}` : 'fire ready-pulse'
+    heroLabel = isChargingActive
+      ? '松手发射弹珠'
       : isDoubleRound
-        ? '⚡ 发射闪电决胜球 (50% 翻倍)'
+        ? '⚡ 长按蓄力 · 闪电决胜球'
         : isGoldenBall
-          ? '★ 发射鎏金重球 (命中 1.5× + 必出卡)'
+          ? '★ 长按蓄力 · 鎏金重球 1.5×'
           : activeGadgets.includes('twin_ball')
-            ? '按住蓄力 / 点按双球齐发'
-            : '按住蓄力 / 点按发射'
+            ? '长按蓄力 · 双球齐发'
+            : '长按蓄力发射'
   } else if (canStart) {
     heroClass = 'start'
     heroLabel = '开始摇倍 · START'
@@ -165,7 +205,7 @@ export default function ControlDeck({
     heroLabel = `还需投 ${Math.max(0, CONFIG.bet.min - betTotal)} 珠开局`
   } else if (phase === 'ROLL_MULT') {
     heroClass = 'busy'
-    heroLabel = '翻页鼓摇倍中…'
+    heroLabel = '倍率转盘摇奖中…'
   }
 
   const dotClass = isFirePhase ? 'fire' : canStart ? 'ready' : ''
@@ -384,7 +424,7 @@ export default function ControlDeck({
         </div>
       </div>
 
-      {/* ── 5. 主机械拍击大键 ── */}
+      {/* ── 5. M3 长按蓄力主发射按钮 ── */}
       <div className="hero-action-group">
         <button
           id="btn-primary-action"
@@ -396,7 +436,25 @@ export default function ControlDeck({
           onPointerUp={handleHeroPointerUp}
           onPointerCancel={handleHeroPointerUp}
         >
-          {heroLabel}
+          {isFirePhase && (
+            <span
+              className="hero-charge-fill"
+              style={{
+                transform: `scaleX(${isChargingActive ? Math.max(0.06, chargePower) : 0})`
+              }}
+              aria-hidden="true"
+            >
+              <span className="hero-charge-shimmer" />
+            </span>
+          )}
+          <span className="hero-btn-content">
+            <span>{heroLabel}</span>
+            {isFirePhase && (
+              <span className={`hero-power-badge tabular ${isChargingActive ? 'live' : ''}`}>
+                {isChargingActive ? (chargePct >= 92 ? 'MAX' : `${chargePct}%`) : '按住蓄力'}
+              </span>
+            )}
+          </span>
         </button>
 
         <div className="kbd-hints" aria-hidden="true">
@@ -407,7 +465,7 @@ export default function ControlDeck({
             <kbd className="kbd-key">Enter</kbd> 开始
           </span>
           <span className="kbd-item">
-            <kbd className="kbd-key">Space</kbd> 蓄力发射
+            <kbd className="kbd-key">Space</kbd> 长按蓄力发射
           </span>
         </div>
       </div>

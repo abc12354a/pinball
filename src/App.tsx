@@ -5,7 +5,6 @@ import { soundManager } from './audio/soundManager'
 import { GameStore, useGameStore } from './store/gameStore'
 import CabinetMarquee from './components/CabinetMarquee'
 import ControlDeck from './components/ControlDeck'
-import SpringPlunger from './components/SpringPlunger'
 import ToastHost, { type ToastItem } from './components/ToastHost'
 import CardShopModal from './components/modals/CardShopModal'
 import MissionsModal from './components/modals/MissionsModal'
@@ -327,7 +326,6 @@ export default function App() {
   const ctx = sm?.ctx
   const phase = sm?.phase ?? 'IDLE'
   const isRushActive = engineRef.current?.isRushActive ?? false
-  const plungerActive = !isRushActive && (phase === 'FIRE' || phase === 'BET_WINDOW')
   const player = snap.player
   const activeRun = snap.activeRun
   const machine = getMachineDef(player.activeMachine)
@@ -353,7 +351,7 @@ export default function App() {
         />
 
         <main className="cabinet-stage">
-          <section className="playfield-assembly" aria-label="立式弹珠盘面与拉杆">
+          <section className="playfield-assembly" aria-label="立式弹珠盘面">
             <div className="cabinet-viewport" ref={viewportRef}>
               <canvas
                 id="playfield-canvas"
@@ -374,7 +372,7 @@ export default function App() {
 
               <div className="cabinet-badge-overlay">
                 <div className="badge-group">
-                  <span className="live-chip" style={{ borderColor: `${machine.accentHex}99` }}>
+                  <span className="live-chip" style={{ borderColor: `${machine.accentHex}88` }}>
                     {machine.code}
                   </span>
                   {inRun && activeRun && (
@@ -433,12 +431,6 @@ export default function App() {
                 </div>
               </div>
             </div>
-
-            <SpringPlunger
-              active={plungerActive}
-              onPowerChange={(p) => engineRef.current?.setExternalPower(p)}
-              onLaunch={(power) => engineRef.current?.launchWithPower(power)}
-            />
           </section>
 
           <ControlDeck
@@ -448,6 +440,8 @@ export default function App() {
             litCount={ctx?.litLanes.length ?? 0}
             windowEndTs={ctx?.windowEndTs ?? 0}
             canStart={sm?.canStart ?? false}
+            charging={ctx?.charging ?? false}
+            chargeStartTs={ctx?.chargeStartTs ?? 0}
             feverActive={ctx?.feverActive ?? false}
             comboCount={ctx?.comboCount ?? 0}
             isFreeRound={ctx?.isFreeRound ?? false}
