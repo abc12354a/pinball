@@ -765,6 +765,30 @@ button:focus-visible {
   box-shadow: 0 0 0 6px rgba(217, 48, 37, 0.38), var(--md-sys-elevation-3);
 }
 
+.hero-push-btn.fire.charging.tier-sweet {
+  box-shadow: 0 0 0 6px rgba(249, 171, 0, 0.58), var(--md-sys-elevation-3);
+}
+
+/* NO.13 蓄力甜蜜点黄金区间指示带 */
+.hero-sweet-spot {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  z-index: 1;
+  border-radius: 10px;
+  background-color: rgba(255, 223, 158, 0.34);
+  border: 2px dashed rgba(255, 223, 158, 0.95);
+  pointer-events: none;
+  transition: background-color 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
+}
+
+.hero-sweet-spot.hit {
+  background-color: rgba(255, 223, 158, 0.65);
+  border-style: solid;
+  border-color: #ffffff;
+  box-shadow: 0 0 14px rgba(255, 223, 158, 0.9);
+}
+
 .hero-push-btn.busy {
   background-color: var(--md-sys-color-surface-container-highest);
   color: var(--md-sys-color-on-surface-variant);
@@ -1660,6 +1684,164 @@ button:focus-visible {
   font-size: 18px;
   font-weight: 700;
   color: var(--md-sys-color-on-surface);
+}
+
+/* ── NO.13 Roguelike 3-Pick Draft Cards (M3 Outlined Interactive Cards) ── */
+.draft-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.draft-card {
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: var(--md-sys-shape-lg);
+  background-color: var(--md-sys-color-surface-container-lowest);
+  border: 1.5px solid var(--md-sys-color-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s var(--md-sys-motion-standard), box-shadow 0.15s var(--md-sys-motion-standard), transform 0.12s var(--md-sys-motion-standard), background-color 0.15s ease;
+}
+
+.draft-card:hover {
+  border-color: var(--md-sys-color-primary);
+  background-color: #f6f9ff;
+  box-shadow: var(--md-sys-elevation-2);
+  transform: translateY(-1px);
+}
+
+.draft-card:active {
+  transform: scale(0.99);
+}
+
+.draft-card.cat-risk:hover {
+  border-color: var(--vermilion);
+  background-color: #fff7f6;
+}
+
+.draft-card.cat-physics:hover {
+  border-color: #6750a4;
+  background-color: #f8f5ff;
+}
+
+.draft-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.draft-cat-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: var(--md-sys-shape-full);
+}
+
+.draft-cat-chip.cat-risk {
+  background-color: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.draft-cat-chip.cat-physics {
+  background-color: #eaddff;
+  color: #21005d;
+}
+
+.draft-cat-chip.cat-skill {
+  background-color: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.draft-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.draft-card-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface);
+}
+
+.draft-card-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.draft-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.draft-row .draft-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--md-sys-shape-full);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.draft-row.upside {
+  color: var(--md-sys-color-tertiary);
+  font-weight: 600;
+}
+
+.draft-row.upside .draft-dot {
+  background-color: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+
+.draft-row.tradeoff {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.draft-row.tradeoff .draft-dot {
+  background-color: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+/* ── M3 Per-Machine Leaderboard Filter Chips ── */
+.filter-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.m3-filter-chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--md-sys-shape-sm);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background-color: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.14s var(--md-sys-motion-standard), border-color 0.14s ease, color 0.14s ease;
+}
+
+.m3-filter-chip:hover {
+  background-color: var(--md-sys-color-surface-container-high);
+}
+
+.m3-filter-chip.selected {
+  border-color: transparent;
+  background-color: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
 }
 
 /* ── Mobile Android Portrait Layout (< 860px) ── */

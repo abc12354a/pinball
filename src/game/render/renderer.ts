@@ -196,12 +196,18 @@ export class Renderer {
     this.floatingTexts.spawn(`止损返还 +${refundBalls} 珠`, L.width / 2, L.height * 0.62, '#006a60', 18)
   }
 
-  celebrateBumper(x: number, y: number): void {
+  celebrateSweetSpot(bonusMult: number): void {
+    const { x, y } = this.layout.spawn
+    this.shake.addTrauma(0.24)
+    this.particles.burst(x, y, 22, ['#f9ab00', '#0b57d0', '#d93025'])
+    this.floatingTexts.spawn(`★ 甜蜜点 +${bonusMult}×!`, this.layout.width * 0.5, this.layout.height * 0.24, '#e37400', 20)
+  }
+
+  celebrateBumper(x: number, y: number, reward = 1): void {
     this.shake.addTrauma(0.28)
     this.particles.spark(x, y, 0, -1, 10)
     this.particles.burst(x, y, 16, ['#f9ab00', '#d93025', '#0b57d0'])
-    const reward = this.sm.ctx.activeModifier === 'bumper_frenzy' ? 3 : 1
-    this.floatingTexts.spawn(`+${reward} 珠`, x, y - 16, '#e37400', 17)
+    this.floatingTexts.spawn(reward > 0 ? `+${reward} 珠` : '充能!', x, y - 16, '#e37400', 17)
   }
 
   triggerFeederAnimation(count = 5): void {
@@ -291,6 +297,7 @@ export class Renderer {
 
     this.drawMaterialPlayfield()
     this.drawGeometricArtwork()
+    this.drawPhysicsFieldEffects()
     this.drawBumperChargePips()
     this.drawMachineHeaderBanner()
 
@@ -521,7 +528,60 @@ export class Renderer {
     ctx.restore()
   }
 
-  /** 待发母球预览 + 长按蓄力时的 M3 圆环能量动画 */
+  /** NO.13 物理规则变异可视化提示：侧风磁暴流线箭头 / 低重力悬浮微粒 */
+  private drawPhysicsFieldEffects(): void {
+    const ctx = this.ctx
+    const L = this.layout
+    const windDir = this.sm.ctx.crosswindDir
+
+    if (windDir !== 0 && !this.sm.ctx.isDoubleRound) {
+      ctx.save()
+      const bandTop = L.pegFieldTop + 14
+      const bandH = L.pegFieldBottom - L.pegFieldTop - 28
+      ctx.strokeStyle = 'rgba(103, 80, 164, 0.24)'
+      ctx.lineWidth = 1.6
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      const drift = ((this.elapsed * 46) % 52) * windDir
+      for (let row = 0; row < 4; row++) {
+        const y = bandTop + (bandH * (row + 0.5)) / 4
+        for (let col = 0; col < 4; col++) {
+          const baseX = L.wallLeft + 44 + col * 74 + drift
+          const x =
+            L.wallLeft +
+            28 +
+            (((baseX - L.wallLeft - 28) % (L.wallRight - L.wallLeft - 56)) +
+              (L.wallRight - L.wallLeft - 56)) %
+              (L.wallRight - L.wallLeft - 56)
+          ctx.beginPath()
+          ctx.moveTo(x - 10 * windDir, y)
+          ctx.lineTo(x + 8 * windDir, y)
+          ctx.moveTo(x + 3 * windDir, y - 4)
+          ctx.lineTo(x + 8 * windDir, y)
+          ctx.lineTo(x + 3 * windDir, y + 4)
+          ctx.stroke()
+        }
+      }
+      ctx.restore()
+    }
+
+    if (this.sm.hasModifier('low_gravity') && !this.sm.ctx.isDoubleRound) {
+      ctx.save()
+      ctx.fillStyle = 'rgba(103, 80, 164, 0.2)'
+      for (let i = 0; i < 10; i++) {
+        const px = L.wallLeft + 26 + ((i * 73 + 19) % Math.max(40, L.wallRight - L.wallLeft - 52))
+        const span = L.pegFieldBottom - L.pegFieldTop
+        const py =
+          L.pegFieldBottom - (((this.elapsed * (16 + (i % 3) * 7) + i * 41) % span) + span) % span
+        ctx.beginPath()
+        ctx.arc(px, py, 2 + (i % 2), 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.restore()
+    }
+  }
+
+  /** 待发母球预览 + 长按蓄力时的 M3 圆环能量动画（含蓄力甜蜜点黄金弧段） */
   private drawSpawnPreview(isCharging: boolean): void {
     const phase = this.sm.phase
     if (phase !== 'FIRE' && phase !== 'BET_WINDOW') return
@@ -530,12 +590,19 @@ export class Renderer {
     const m = this.sm.machineDef
     const p = isCharging ? Math.max(0.05, Math.min(1, this.chargePower)) : 0
     const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 5.5)
+    const sweet = this.sm.ctx.sweetSpotRange
 
     ctx.save()
 
     if (isCharging) {
-      // 长按蓄力：动态呼吸光环 + 360° M3 圆形进度弧
-      const ringColor = p >= 0.8 ? '#d93025' : p >= 0.45 ? '#e37400' : '#0b57d0'
+      const inSweet = sweet ? p >= sweet[0] && p <= sweet[1] : false
+      const ringColor = inSweet
+        ? '#f9ab00'
+        : p >= 0.8
+          ? '#d93025'
+          : p >= 0.45
+            ? '#e37400'
+            : '#0b57d0'
       const outerR = 16 + p * 8
       ctx.fillStyle = `${ringColor}22`
       ctx.beginPath()
@@ -543,11 +610,21 @@ export class Renderer {
       ctx.fill()
 
       // 背景轨道圆
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)'
       ctx.lineWidth = 3.2
       ctx.beginPath()
       ctx.arc(x, y, 15, 0, Math.PI * 2)
       ctx.stroke()
+
+      // 甜蜜点黄金弧段提示
+      if (sweet) {
+        ctx.strokeStyle = 'rgba(249, 171, 0, 0.85)'
+        ctx.lineWidth = 4.6
+        ctx.lineCap = 'butt'
+        ctx.beginPath()
+        ctx.arc(x, y, 15, -Math.PI / 2 + Math.PI * 2 * sweet[0], -Math.PI / 2 + Math.PI * 2 * sweet[1])
+        ctx.stroke()
+      }
 
       // 实时进度圆弧
       ctx.strokeStyle = ringColor
@@ -1282,6 +1359,19 @@ export class Renderer {
     ctx.beginPath()
     ctx.roundRect(x, y + h * (1 - p), 8, Math.max(4, h * p), 4)
     ctx.fill()
+
+    const sweet = this.sm.ctx.sweetSpotRange
+    if (sweet) {
+      const sy = y + h * (1 - sweet[1])
+      const sh = h * (sweet[1] - sweet[0])
+      ctx.strokeStyle = '#e37400'
+      ctx.lineWidth = 1.6
+      ctx.fillStyle = 'rgba(255, 223, 158, 0.55)'
+      ctx.beginPath()
+      ctx.roundRect(x - 3, sy, 14, sh, 3)
+      ctx.fill()
+      ctx.stroke()
+    }
     ctx.restore()
   }
 }

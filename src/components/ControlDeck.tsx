@@ -32,6 +32,9 @@ export interface ControlDeckProps {
   isDoubleRound: boolean
   isGoldenBall: boolean
   activeModifier: ModifierId | null
+  activeModifiers: ModifierId[]
+  modifierCycleRound: number
+  sweetSpotRange: [number, number] | null
   isRushActive: boolean
   gadgetsOwned: Partial<Record<GadgetId, number>>
   activeGadgets: GadgetId[]
@@ -61,6 +64,9 @@ export default function ControlDeck({
   isDoubleRound,
   isGoldenBall,
   activeModifier,
+  activeModifiers,
+  modifierCycleRound,
+  sweetSpotRange,
   isRushActive,
   gadgetsOwned,
   activeGadgets,
@@ -129,7 +135,10 @@ export default function ControlDeck({
   const isFirePhase = !isRushActive && (phase === 'FIRE' || phase === 'BET_WINDOW')
   const isIdleQuick = !isRushActive && phase === 'IDLE' && betTotal === 0
   const remainingMax = Math.max(0, CONFIG.bet.max - betTotal)
-  const modDef = activeModifier ? CONFIG.modifiers.find((x) => x.id === activeModifier) : null
+  const modDefs = (activeModifiers.length > 0 ? activeModifiers : activeModifier ? [activeModifier] : [])
+    .map((id) => CONFIG.modifiers.find((x) => x.id === id))
+    .filter((x): x is (typeof CONFIG.modifiers)[number] => Boolean(x))
+  const hasTwinSplit = activeModifiers.includes('twin_split')
 
   const handleChip = (n: number) => {
     if (!canInsert || remainingMax <= 0) return
@@ -155,7 +164,8 @@ export default function ControlDeck({
     }
     setHoldingFire(false)
     const heldMs = Date.now() - holdStartRef.current
-    if (heldMs < 140) {
+    // 蓄力甜蜜点词条下始终按真实长按力度释放，避免短按固定值误触
+    if (heldMs < 140 && !sweetSpotRange) {
       onFire(0.68)
     } else {
       soundManager.vibrate('medium')
@@ -176,7 +186,13 @@ export default function ControlDeck({
   }
 
   const chargePct = Math.round(chargePower * 100)
-  const chargeTier = chargePower >= 0.8 ? 'high' : chargePower >= 0.45 ? 'mid' : 'low'
+  const inSweetSpot = Boolean(
+    isChargingActive &&
+      sweetSpotRange &&
+      chargePower >= sweetSpotRange[0] &&
+      chargePower <= sweetSpotRange[1]
+  )
+  const chargeTier = inSweetSpot ? 'sweet' : chargePower >= 0.8 ? 'high' : chargePower >= 0.45 ? 'mid' : 'low'
 
   let heroClass = 'busy'
   let heroLabel = '运行中…'
@@ -186,14 +202,18 @@ export default function ControlDeck({
   } else if (isFirePhase) {
     heroClass = isChargingActive ? `fire charging tier-${chargeTier}` : 'fire ready-pulse'
     heroLabel = isChargingActive
-      ? '松手发射弹珠'
+      ? inSweetSpot
+        ? '★ 命中甜蜜点 · 立即松手!'
+        : '松手发射弹珠'
       : isDoubleRound
         ? '⚡ 长按蓄力 · 闪电决胜球'
         : isGoldenBall
           ? '★ 长按蓄力 · 鎏金重球 1.5×'
-          : activeGadgets.includes('twin_ball')
-            ? '长按蓄力 · 双球齐发'
-            : '长按蓄力发射'
+          : sweetSpotRange
+            ? '★ 长按蓄力 · 瞄准黄金区间'
+            : activeGadgets.includes('twin_ball') || hasTwinSplit
+              ? '长按蓄力 · 双球齐发'
+              : '长按蓄力发射'
   } else if (canStart) {
     heroClass = 'start'
     heroLabel = '开始摇倍 · START'
@@ -223,8 +243,11 @@ export default function ControlDeck({
                 ? '闪电翻倍局 · 6 灯亮起 (50% 翻倍)'
                 : isFreeRound
                   ? '免费盲盒奇遇局 · 0 成本发射'
-                  : modDef
-                    ? `词条【${modDef.name}】· ${modDef.badge}`
+                  : modDefs.length > 0
+                    ? `改装【${modDefs.map((d) => d.name).join(' + ')}】· 周期 ${Math.min(
+                        CONFIG.roguelike.cycleRounds,
+                        modifierCycleRound + 1
+                      )}/${CONFIG.roguelike.cycleRounds}`
                     : PHASE_COPY[phase]}
           </span>
           {isRushActive ? (
@@ -293,12 +316,21 @@ export default function ControlDeck({
             <span style={{ color: 'var(--md-sys-color-primary)', fontWeight: 700 }}>
               {isDoubleRound
                 ? `命中任一亮灯直接翻倍至 +${betTotal * 2} 珠`
-                : `本局命中预计退珠 +${Math.round(betTotal * mult * (isGoldenBall ? CONFIG.goldenBall.winMult : 1))} 颗${
+                : `本局命中预计退珠 +${Math.round(
+                    betTotal *
+                      mult *
+                      (isGoldenBall ? CONFIG.goldenBall.winMult : 1) *
+                      (activeModifiers.includes('all_in') ? CONFIG.roguelike.allInWinScale : 1)
+                  )} 颗${
                     isGoldenBall
                       ? '（鎏金 1.5× + 保底出卡）'
-                      : activeGadgets.includes('twin_ball')
-                        ? '（双中 1.5×）'
-                        : ''
+                      : hasTwinSplit && !activeGadgets.includes('twin_ball')
+                        ? '（双珠折半：单中 0.55× / 双中 1.4×）'
+                        : activeGadgets.includes('twin_ball')
+                          ? '（双中 1.5×）'
+                          : sweetSpotRange
+                            ? `（甜蜜点 ${Math.round(sweetSpotRange[0] * 100)}–${Math.round(sweetSpotRange[1] * 100)}% +2×）`
+                            : ''
                   }`}
             </span>
           ) : lastSettle ? (
@@ -319,7 +351,9 @@ export default function ControlDeck({
                     ? '鎏金重球暴击！'
                     : lastSettle.doubleHit
                       ? '双星暴击！'
-                      : '命中亮灯！'}
+                      : lastSettle.sweetSpotHit
+                        ? '甜蜜点命中！'
+                        : '命中亮灯！'}
                 {lastSettle.winBalls > 0 ? ` +${lastSettle.winBalls} 珠` : ''}
                 {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
                 {lastSettle.cards > 0 ? ` · ${lastSettle.cards} 图鉴卡` : ''}
@@ -327,6 +361,11 @@ export default function ControlDeck({
             ) : lastSettle.bountyComboTriggered ? (
               <span style={{ color: 'var(--md-sys-color-primary)', fontWeight: 700 }}>
                 电弧三连炸！+{lastSettle.winBalls} 珠
+                {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
+              </span>
+            ) : lastSettle.pinComboTriggered ? (
+              <span style={{ color: 'var(--md-sys-color-primary)', fontWeight: 700 }}>
+                橡胶钉连撞赏金！+{lastSettle.winBalls} 珠
                 {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
               </span>
             ) : lastSettle.collectorSlotHit ? (
@@ -447,11 +486,29 @@ export default function ControlDeck({
               <span className="hero-charge-shimmer" />
             </span>
           )}
+          {isFirePhase && sweetSpotRange && (
+            <span
+              className={`hero-sweet-spot ${inSweetSpot ? 'hit' : ''}`}
+              style={{
+                left: `${sweetSpotRange[0] * 100}%`,
+                width: `${(sweetSpotRange[1] - sweetSpotRange[0]) * 100}%`
+              }}
+              aria-hidden="true"
+            />
+          )}
           <span className="hero-btn-content">
             <span>{heroLabel}</span>
             {isFirePhase && (
               <span className={`hero-power-badge tabular ${isChargingActive ? 'live' : ''}`}>
-                {isChargingActive ? (chargePct >= 92 ? 'MAX' : `${chargePct}%`) : '按住蓄力'}
+                {isChargingActive
+                  ? inSweetSpot
+                    ? `★ ${chargePct}%`
+                    : chargePct >= 92
+                      ? 'MAX'
+                      : `${chargePct}%`
+                  : sweetSpotRange
+                    ? `★ ${Math.round(sweetSpotRange[0] * 100)}–${Math.round(sweetSpotRange[1] * 100)}%`
+                    : '按住蓄力'}
               </span>
             )}
           </span>

@@ -34,6 +34,10 @@ export interface SettleResult {
   jackpotWon?: number
   /** NO.09 / NO.13 赏金电弧钉三连撞过载奖励 */
   bountyComboTriggered?: boolean
+  /** NO.13 超级橡胶钉连撞 ≥16 次彩蛋 */
+  pinComboTriggered?: boolean
+  /** NO.13 蓄力甜蜜点精准命中标志 */
+  sweetSpotHit?: boolean
   /** 本局是否触发 NO.04 FEVER 十连珠狂潮 */
   feverRushTriggered?: boolean
   /** 是否触发 NO.09 集卡专机翡翠抽卡槽保底奖励 */
@@ -74,8 +78,20 @@ export interface RoundContext {
   doubleStake: number
   /** NO.04 鎏金重球：本局是否为炽金重球发射 */
   isGoldenBall: boolean
-  /** NO.13 命运改装机：本局翻出的随机 Roguelike 词条 */
+  /** NO.13 命运改装机：当前主词条（兼容引用，等于 activeModifiers[0] ?? null） */
   activeModifier: ModifierId | null
+  /** NO.13 命运改装机：当前周期内生效的词条列表（最多 2 张联动） */
+  activeModifiers: ModifierId[]
+  /** NO.13 3 局改装周期进度（0..3，0 表示本周期尚未开局） */
+  modifierCycleRound: number
+  /** NO.13 侧风磁暴方向（-1 向左 / 0 无风 / +1 向右） */
+  crosswindDir: -1 | 0 | 1
+  /** NO.13 蓄力甜蜜点黄金区间 [min, max]（0..1），未激活为 null */
+  sweetSpotRange: [number, number] | null
+  /** 本局是否命中了蓄力甜蜜点 */
+  sweetSpotHit: boolean
+  /** 本局普通钉累计碰撞次数（用于超级橡胶钉连撞赏金） */
+  pegHits: number
   /** NO.09 / NO.13：本局通电的赏金电弧钉索引与已撞击索引 */
   bountyPegIndices: number[]
   bountyPegHits: number[]
@@ -90,10 +106,13 @@ export interface RoundContext {
 export type GameEvent =
   | { t: 'INSERT'; n: number }
   | { t: 'SET_MACHINE'; machineId: MachineId }
+  | { t: 'SELECT_MODIFIER'; modifierId: ModifierId }
+  | { t: 'SKIP_SECOND_MODIFIER' }
   | { t: 'START_FREE_ROUND'; bet: number }
   | { t: 'START_DOUBLE_ROUND'; stake: number }
   | { t: 'APPLY_GADGET'; gadget: GadgetId }
   | { t: 'GATE_HIT' }
+  | { t: 'PEG_HIT' }
   | { t: 'BOUNTY_PEG_HIT'; pegIndex: number }
   | { t: 'CONFIRM_BET' }
   | { t: 'WINDOW_TIMEOUT' }

@@ -31,17 +31,27 @@ export type MachineId = 'classic' | 'highroller' | 'collector' | 'chaos'
 
 export type SignatureFeature = 'golden_rush' | 'jackpot' | 'bounty_slots' | 'modifiers'
 
+export type ModifierCategory = 'risk' | 'physics' | 'skill'
+
 export type ModifierId =
-  | 'dual_gate'
-  | 'overclock_mult'
-  | 'wide_lamps'
+  | 'glass_cannon'
+  | 'edge_ambush'
+  | 'all_in'
+  | 'twin_split'
+  | 'low_gravity'
+  | 'super_bounce'
+  | 'crosswind'
   | 'bounty_storm'
-  | 'bumper_frenzy'
+  | 'sweet_spot'
+  | 'dual_gate'
 
 export interface ModifierDef {
   id: ModifierId
+  category: ModifierCategory
   name: string
   badge: string
+  upside: string
+  tradeoff: string
   desc: string
 }
 
@@ -198,63 +208,152 @@ export const CONFIG = {
       id: 'chaos',
       code: 'NO.13',
       name: '命运改装机',
-      tagline: '每局随机 Roguelike 词条',
-      desc: '招牌玩法【台主暗改随机词条】：每局开球自动翻出 1 张机械改装牌（双门齐开 / 倍增 ×1.5 / 宽灯 +2 / 电弧风暴 / 弹跳狂潮），局局都有全新惊喜！',
+      tagline: '3 选 1 肉鸽构筑 · 物理变异',
+      desc: '招牌玩法【3 局肉鸽改装契约】：每轮 3 选 1 抽牌，最多同时搭载 2 张词条联动（高危双刃剑 / 物理规则变异 / 精准蓄力甜蜜点），收益与代价平衡守恒！',
       unlockPoints: 60,
       signatureFeature: 'modifiers',
       stencil: 'CHAOS MOD · NO.13',
       enamelStops: ['#f8f5ff', '#ede7fb', '#dfd6f7'],
       accentHex: '#6750a4',
-      multLevels: [2, 4, 6, 9, 12],
-      multWeights: [38, 28, 18, 10, 6],
+      multLevels: [2, 4, 6, 8, 10],
+      multWeights: [40, 28, 18, 9, 5],
       litPatternByMult: {
-        2: [2, 4, 7, 10],
-        4: [3, 6, 9],
-        6: [4, 9],
-        9: [1],
-        12: [8]
+        2: [2, 3, 6, 8],
+        4: [2, 4, 7],
+        6: [3, 7],
+        8: [3],
+        10: [8]
       },
       bumperIndices: [24, 28, 40, 42],
-      overdriveRewardBalls: 30,
+      overdriveRewardBalls: 25,
       cardSlotLanes: [],
       cardRarityBoost: 1.15,
       cardBonusDraw: 0
     }
   ] as readonly MachineDef[],
 
-  /** NO.13 命运改装机随机词条池 */
+  /** NO.13 命运改装机 Roguelike 词条池（3 大流派共 10 张，经 10 万局模拟校准 EV 守恒） */
   modifiers: [
+    // ── 高危双刃剑（Risk-Reward） ──
     {
-      id: 'dual_gate',
-      name: '双门齐开',
-      badge: '双奖励门',
-      desc: '顶部同时巡航 2 扇 +2× 奖励门，连穿直飙 +4×'
+      id: 'glass_cannon',
+      category: 'risk',
+      name: '玻璃大炮',
+      badge: '1.5×倍 · 少1灯',
+      upside: '本局基础倍数 ×1.5（向上取整）',
+      tradeoff: '亮 ≥2 灯时熄灭 1 盏（单灯档门速 ×1.6）',
+      desc: '用命中率换爆发：基础倍数 ×1.5，若亮 ≥2 灯则熄灭 1 盏红灯，单灯档则加速滑动奖励门'
     },
     {
-      id: 'overclock_mult',
-      name: '倍增超频',
-      badge: '倍数 ×1.5',
-      desc: '本局摇出倍数自动 ×1.5（向上取整，最高直冲 18×）'
+      id: 'edge_ambush',
+      category: 'risk',
+      name: '边缘奇袭',
+      badge: '1/12边缘轨 · +2×',
+      upside: '基础倍数即时 +2×',
+      tradeoff: '亮灯缩减并转移至外侧 1 / 12 号边缘轨',
+      desc: '把所有目标灯压向最刺激的 1 / 12 号边缘通道（高倍单灯保留 1 盏），基础倍数 +2×'
     },
     {
-      id: 'wide_lamps',
-      name: '宽灯福利',
-      badge: '额外 +2 灯',
-      desc: '在原有亮灯轨道外额外点亮 2 盏红灯，命中率飙升'
+      id: 'all_in',
+      category: 'risk',
+      name: '孤注一掷',
+      badge: '退珠 ×1.18 · 禁保险',
+      upside: '命中亮灯结算退珠额外 ×1.18',
+      tradeoff: '禁用本局止损返还与弹跳钉掉珠',
+      desc: '放弃所有保底与零碎掉珠，换取命中亮灯时 1.18× 纯粹高额退珠'
+    },
+    {
+      id: 'twin_split',
+      category: 'risk',
+      name: '双珠折半',
+      badge: '免费双球 · 0.55×/1.4×',
+      upside: '免费齐发 2 颗真实物理钢珠，双中暴击 1.4×',
+      tradeoff: '单颗命中时按 0.55× 折算退珠',
+      desc: '每局自带双球齐发！单中稳健回血 0.55×，两球同时落入亮灯直接引爆 1.4× 暴击'
+    },
+
+    // ── 物理规则变异（Physics Mutations） ──
+    {
+      id: 'low_gravity',
+      category: 'physics',
+      name: '低重力月球',
+      badge: '0.62×重力 · 双倍充能',
+      upside: '弹跳钉双倍充能 + 奖励门移速减缓 25%',
+      tradeoff: '重力降至 0.62×，滞空弹道更飘逸难测',
+      desc: '重力降至 0.62×！钢珠在月球引力下轻盈滞空，极易连撞弹跳钉触发喷泉'
+    },
+    {
+      id: 'super_bounce',
+      category: 'physics',
+      name: '超级橡胶钉',
+      badge: '高弹性 · 连撞+8珠',
+      upside: '单局撞钉 ≥16 次额外爆出 +8 珠彩蛋',
+      tradeoff: '普通钉弹性飙升至 0.76，落点更随机',
+      desc: '全盘钢钉换装高弹橡胶！弹珠满屏飞溅，撞钉满 16 次即刻解锁连撞赏金'
+    },
+    {
+      id: 'crosswind',
+      category: 'physics',
+      name: '侧风磁暴',
+      badge: '盘面侧风 · 高倍+1灯',
+      upside: '亮灯 ≤2 盏的高倍局额外点亮 +1 盏红灯',
+      tradeoff: '中段开启随机左右横风，钢珠自然漂移',
+      desc: '盘面中段刮起可视化磁暴横风！高倍窄灯局自动补偿 +1 盏目标红灯'
     },
     {
       id: 'bounty_storm',
+      category: 'physics',
       name: '电弧风暴',
-      badge: '4 颗赏金钉',
-      desc: '随机通电 4 颗电弧钉，每撞 +3 珠，三连撞炸 +15 珠'
+      badge: '4颗电弧钉 · 三连炸',
+      upside: '4 颗通电钉每撞 +2 珠，三连撞炸 +10 珠',
+      tradeoff: '本局不触发高倍电路过载加灯',
+      desc: '盘面随机通电 4 颗赏金电弧钉，擦撞即得珠，连撞 3 颗直接引爆过载奖励'
+    },
+
+    // ── 操作技巧与机关（Skill & Timing） ──
+    {
+      id: 'sweet_spot',
+      category: 'skill',
+      name: '蓄力甜蜜点',
+      badge: '15%黄金区 · +2×',
+      upside: '松手命中蓄力条黄金区间即时 +2× 倍数',
+      tradeoff: '需长按精准松手，未命中无额外加成',
+      desc: '蓄力条点亮一段 15% 宽度黄金甜蜜区！精准松手发射直接追加 +2× 倍数'
     },
     {
-      id: 'bumper_frenzy',
-      name: '弹跳狂潮',
-      badge: '弹跳钉 ×3',
-      desc: '盘面 4 颗黄金弹跳钉每撞掉 +3 珠且双倍充能'
+      id: 'dual_gate',
+      category: 'skill',
+      name: '双门巡航',
+      badge: '双门 +4× · 窄门',
+      upside: '顶部巡航 2 扇 +2× 奖励门，连穿直飙 +4×',
+      tradeoff: '奖励门宽度收窄至 82%，考验发球时机',
+      desc: '双层交叉滑动奖励门齐开！门宽收窄增加精准穿门挑战，连穿收益直接翻倍'
     }
   ] as readonly ModifierDef[],
+
+  /** NO.13 命运改装机周期与数值参数（10 万局蒙特卡洛校准） */
+  roguelike: {
+    cycleRounds: 3,
+    maxActiveModifiers: 2,
+    glassCannonMultScale: 1.5,
+    glassCannonGateSpeedScale: 1.6,
+    edgeAmbushMultBonus: 2,
+    edgeLanesPriority: [0, 11] as readonly number[],
+    allInWinScale: 1.18,
+    twinSplitSingleScale: 0.55,
+    twinSplitDoubleScale: 1.4,
+    lowGravityScale: 0.62,
+    lowGravityGateSpeedScale: 0.75,
+    superBounceRestitution: 0.76,
+    superBounceComboHits: 16,
+    superBounceComboBalls: 8,
+    crosswindAccel: 155,
+    bountyStormHitBalls: 2,
+    bountyStormComboBalls: 10,
+    sweetSpotWidth: 0.15,
+    sweetSpotMultBonus: 2,
+    dualGateWidthScale: 0.82
+  },
 
   /** NO.04 鎏金重球参数 */
   goldenBall: {

@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { CONFIG, getMachineDef, type GadgetId, type MachineId } from './config/config'
+import {
+  CONFIG,
+  getMachineDef,
+  type GadgetId,
+  type MachineId,
+  type ModifierDef,
+  type ModifierId
+} from './config/config'
 import { GameEngine } from './game/GameEngine'
 import { soundManager } from './audio/soundManager'
 import { GameStore, useGameStore } from './store/gameStore'
@@ -15,6 +22,7 @@ import MysteryBonusModal from './components/modals/MysteryBonusModal'
 import DoubleChallengeModal from './components/modals/DoubleChallengeModal'
 import MachineSelectModal from './components/modals/MachineSelectModal'
 import ArcadeRunModal from './components/modals/ArcadeRunModal'
+import ModifierDraftModal from './components/modals/ModifierDraftModal'
 import { FlameIcon, SparkleIcon } from './components/Icons'
 
 type ActiveModal = 'machines' | 'run' | 'cards' | 'missions' | 'supply' | 'settings' | null
@@ -35,6 +43,8 @@ export default function App() {
   const [revealingCards, setRevealingCards] = useState<string[] | null>(null)
   const [mysteryOffer, setMysteryOffer] = useState<number[] | null>(null)
   const [doubleOffer, setDoubleOffer] = useState<number | null>(null)
+  const [draftChoices, setDraftChoices] = useState<ModifierDef[] | null>(null)
+  const pendingDraftActionRef = useRef<'quick' | 'confirm' | null>(null)
   const [soundOn, setSoundOn] = useState(() => soundManager.isSoundEnabled())
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const toastIdRef = useRef(1)
@@ -78,15 +88,21 @@ export default function App() {
       onBountyPegReward: (balls, totalHits) => {
         store.handleBumperReward(balls)
         if (totalHits >= CONFIG.bountyPegs.comboTarget) {
-          notify(`电弧三连撞引爆！结算额外 +${CONFIG.bountyPegs.comboBonusBalls} 珠！`, 'success')
+          const comboBalls =
+            engine.sm.machineDef.signatureFeature === 'modifiers'
+              ? CONFIG.roguelike.bountyStormComboBalls
+              : CONFIG.bountyPegs.comboBonusBalls
+          notify(`电弧三连撞引爆！结算额外 +${comboBalls} 珠！`, 'success')
         }
       },
       onOverload: (mult) => {
         notify(`电路过载！${mult}× 高倍额外点亮 1 盏红灯`, 'success')
       },
-      onModifierRolled: (modId) => {
-        const mod = CONFIG.modifiers.find((x) => x.id === modId)
-        if (mod) notify(`NO.13 词条翻牌：【${mod.name}】${mod.badge}`, 'success')
+      onSweetSpotHit: (bonusMult) => {
+        notify(`★ 精准命中蓄力甜蜜点！本局倍数即时 +${bonusMult}×`, 'success')
+      },
+      onPinCombo: (bonusBalls) => {
+        notify(`超级橡胶钉连撞 ≥${CONFIG.roguelike.superBounceComboHits} 次！彩蛋 +${bonusBalls} 珠！`, 'success')
       },
       onGateHit: () => {
         notify(`穿过滑动奖励门！本局倍数即时 +${CONFIG.bonusGate.multBonus}×`, 'success')
@@ -192,7 +208,15 @@ export default function App() {
     [store, notify]
   )
 
-  const handleQuickPlay = useCallback(() => {
+  const openModifierDraft = useCallback((action: 'quick' | 'confirm' | null) => {
+    const eng = engineRef.current
+    if (!eng || !eng.sm.needsModifierDraft) return false
+    pendingDraftActionRef.current = action
+    setDraftChoices(eng.sm.rollModifierDraftChoices())
+    return true
+  }, [])
+
+  const runQuickPlayNow = useCallback(() => {
     const eng = engineRef.current
     if (!eng || eng.isRushActive || eng.sm.phase !== 'IDLE') return
     soundManager.playCoin()
@@ -202,6 +226,55 @@ export default function App() {
       }
     }
   }, [insertBalls])
+
+  const handleQuickPlay = useCallback(() => {
+    const eng = engineRef.current
+    if (!eng || eng.isRushActive || eng.sm.phase !== 'IDLE') return
+    if (openModifierDraft('quick')) return
+    runQuickPlayNow()
+  }, [openModifierDraft, runQuickPlayNow])
+
+  const handleConfirmBet = useCallback(() => {
+    const eng = engineRef.current
+    if (!eng || eng.isRushActive) return
+    if (eng.sm.phase === 'READY' && openModifierDraft('confirm')) return
+    eng.sm.dispatch({ t: 'CONFIRM_BET' })
+  }, [openModifierDraft])
+
+  const finishDraftAndProceed = useCallback(() => {
+    const pending = pendingDraftActionRef.current
+    pendingDraftActionRef.current = null
+    setDraftChoices(null)
+    if (pending === 'quick') {
+      runQuickPlayNow()
+    } else if (pending === 'confirm') {
+      const eng = engineRef.current
+      if (eng && eng.sm.canStart) {
+        soundManager.playCoin()
+        eng.sm.dispatch({ t: 'CONFIRM_BET' })
+      }
+    }
+  }, [runQuickPlayNow])
+
+  const handleSelectModifier = useCallback(
+    (id: ModifierId) => {
+      const eng = engineRef.current
+      if (!eng) return
+      eng.sm.dispatch({ t: 'SELECT_MODIFIER', modifierId: id })
+      const mod = CONFIG.modifiers.find((m) => m.id === id)
+      soundManager.playBumper()
+      if (mod) notify(`已搭载改装词条【${mod.name}】`, 'success')
+      finishDraftAndProceed()
+    },
+    [notify, finishDraftAndProceed]
+  )
+
+  const handleSkipSecondModifier = useCallback(() => {
+    const eng = engineRef.current
+    if (!eng) return
+    eng.sm.dispatch({ t: 'SKIP_SECOND_MODIFIER' })
+    finishDraftAndProceed()
+  }, [finishDraftAndProceed])
 
   const handleUseGadget = useCallback(
     (id: GadgetId) => {
@@ -267,7 +340,8 @@ export default function App() {
       activeModal !== null ||
       (revealingCards !== null && revealingCards.length > 0) ||
       mysteryOffer !== null ||
-      doubleOffer !== null
+      doubleOffer !== null ||
+      draftChoices !== null
     if (anyModalOpen) return
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -297,7 +371,7 @@ export default function App() {
           handleQuickPlay()
         } else if (eng.sm.canStart) {
           soundManager.playCoin()
-          eng.sm.dispatch({ t: 'CONFIRM_BET' })
+          handleConfirmBet()
         } else if (eng.sm.phase === 'FIRE' || eng.sm.phase === 'BET_WINDOW') {
           eng.launchWithPower(0.68)
         }
@@ -320,7 +394,16 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [activeModal, revealingCards, mysteryOffer, doubleOffer, insertBalls, handleQuickPlay])
+  }, [
+    activeModal,
+    revealingCards,
+    mysteryOffer,
+    doubleOffer,
+    draftChoices,
+    insertBalls,
+    handleQuickPlay,
+    handleConfirmBet
+  ])
 
   const sm = engineRef.current?.sm
   const ctx = sm?.ctx
@@ -422,11 +505,20 @@ export default function App() {
                     </span>
                   )}
                   {machine.signatureFeature === 'modifiers' && (
-                    <span className="live-chip gold">
-                      {ctx?.activeModifier
-                        ? `⚡ ${CONFIG.modifiers.find((x) => x.id === ctx.activeModifier)?.name ?? '改装'}`
-                        : '⚡ 随机词条'}
-                    </span>
+                    <button
+                      id="btn-modifier-draft"
+                      type="button"
+                      className={`live-chip gold ${ctx?.activeModifiers.length ? 'ready' : ''}`}
+                      style={{ pointerEvents: 'auto', cursor: sm?.needsModifierDraft ? 'pointer' : 'default' }}
+                      onClick={() => openModifierDraft(null)}
+                      title="NO.13 命运改装 3 局契约"
+                    >
+                      {ctx?.activeModifiers && ctx.activeModifiers.length > 0
+                        ? `⚡ ${ctx.activeModifiers
+                            .map((id) => CONFIG.modifiers.find((x) => x.id === id)?.name ?? '改装')
+                            .join('+')} · ${Math.min(CONFIG.roguelike.cycleRounds, ctx.modifierCycleRound + 1)}/${CONFIG.roguelike.cycleRounds}`
+                        : '⚡ 3 选 1 改装'}
+                    </button>
                   )}
                 </div>
               </div>
@@ -448,13 +540,16 @@ export default function App() {
             isDoubleRound={ctx?.isDoubleRound ?? false}
             isGoldenBall={ctx?.isGoldenBall ?? false}
             activeModifier={ctx?.activeModifier ?? null}
+            activeModifiers={ctx?.activeModifiers ?? []}
+            modifierCycleRound={ctx?.modifierCycleRound ?? 0}
+            sweetSpotRange={ctx?.sweetSpotRange ?? null}
             isRushActive={isRushActive}
             gadgetsOwned={store.effectiveGadgets}
             activeGadgets={ctx?.activeGadgets ?? []}
             lastSettle={ctx?.lastSettle ?? null}
             onInsert={insertBalls}
             onQuickPlay={handleQuickPlay}
-            onConfirmBet={() => sm?.dispatch({ t: 'CONFIRM_BET' })}
+            onConfirmBet={handleConfirmBet}
             onUseGadget={handleUseGadget}
             onOpenGadgetShop={openGadgetShop}
             onChargeStart={() => engineRef.current?.handleChargeStart()}
@@ -465,6 +560,21 @@ export default function App() {
       </div>
 
       <ToastHost toasts={toasts} />
+
+      {draftChoices && draftChoices.length > 0 && (
+        <ModifierDraftModal
+          choices={draftChoices}
+          existingModifiers={ctx?.activeModifiers ?? []}
+          cycleRound={ctx?.modifierCycleRound ?? 0}
+          canSkip={(ctx?.activeModifiers.length ?? 0) > 0}
+          onSelect={handleSelectModifier}
+          onSkip={handleSkipSecondModifier}
+          onClose={() => {
+            pendingDraftActionRef.current = null
+            setDraftChoices(null)
+          }}
+        />
+      )}
 
       {activeModal === 'machines' && (
         <MachineSelectModal

@@ -1,4 +1,5 @@
-import { CONFIG, getMachineDef } from '../../config/config'
+import { useState } from 'react'
+import { CONFIG, getMachineDef, type MachineId } from '../../config/config'
 import type { ArcadeRunState, GameStore } from '../../store/gameStore'
 import { gradeForRunBalls } from '../../store/wallet'
 import { soundManager } from '../../audio/soundManager'
@@ -18,7 +19,11 @@ export default function ArcadeRunModal({
   onClose,
   onNotify
 }: ArcadeRunModalProps) {
-  const records = store.player.arcadeRunRecords
+  const [filterMachine, setFilterMachine] = useState<'all' | MachineId>(store.player.activeMachine)
+  const records =
+    filterMachine === 'all'
+      ? store.player.arcadeRunRecords.slice(0, 5)
+      : store.player.arcadeRunRecords.filter((r) => r.machineId === filterMachine).slice(0, 5)
   const finished = Boolean(activeRun?.finished)
   const inProgress = Boolean(activeRun && !activeRun.finished)
 
@@ -137,13 +142,41 @@ export default function ArcadeRunModal({
       )}
 
       <div className="hardware-label" style={{ marginTop: '4px' }}>
-        <span>殿堂级历史最高分榜（TOP 5）</span>
+        <span>
+          {filterMachine === 'all'
+            ? '全机台综合榜（TOP 5）'
+            : `${getMachineDef(filterMachine).code} 专属分榜（TOP 5）`}
+        </span>
         <span className="tabular">S+ 需 ≥ 400 珠</span>
+      </div>
+
+      <div className="filter-chip-row" role="tablist" aria-label="按机台筛选冲榜榜">
+        <button
+          type="button"
+          className={`m3-filter-chip ${filterMachine === 'all' ? 'selected' : ''}`}
+          onClick={() => setFilterMachine('all')}
+        >
+          全部
+        </button>
+        {CONFIG.machines.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            className={`m3-filter-chip ${filterMachine === m.id ? 'selected' : ''}`}
+            onClick={() => setFilterMachine(m.id)}
+          >
+            {m.code}
+          </button>
+        ))}
       </div>
 
       {records.length === 0 ? (
         <div className="list-row-card">
-          <div className="row-sub">暂无冲榜战绩，点击上方按钮打一局 20 局挑战赛冲击 S+ 段位吧！</div>
+          <div className="row-sub">
+            {filterMachine === 'all'
+              ? '暂无冲榜战绩，点击上方按钮打一局 20 局挑战赛冲击 S+ 段位吧！'
+              : `${getMachineDef(filterMachine).code} ${getMachineDef(filterMachine).name} 暂无专属分榜战绩，快去挑战吧！`}
+          </div>
         </div>
       ) : (
         <div className="list-stack">

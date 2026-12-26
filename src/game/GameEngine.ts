@@ -19,6 +19,8 @@ export interface EngineHooks {
   onBountyPegReward?: (balls: number, totalHits: number) => void
   onOverload?: (mult: number) => void
   onModifierRolled?: (modifierId: ModifierId) => void
+  onSweetSpotHit?: (bonusMult: number) => void
+  onPinCombo?: (bonusBalls: number) => void
   onGateHit?: () => void
   onJackpotWon?: (poolBalls: number) => void
   onRushStart?: () => void
@@ -145,6 +147,10 @@ export class GameEngine {
       this.renderer.particles.spark(x, y, nx, ny, 4)
       soundManager.playBounce(depthRatio)
 
+      if (pegIndex >= 0 && this.sm.phase === 'PHYSICS') {
+        this.sm.dispatch({ t: 'PEG_HIT' })
+      }
+
       // NO.09 / NO.13 赏金电弧钉实时撞击奖励
       if (
         pegIndex >= 0 &&
@@ -153,10 +159,9 @@ export class GameEngine {
         !this.sm.ctx.bountyPegHits.includes(pegIndex)
       ) {
         this.sm.dispatch({ t: 'BOUNTY_PEG_HIT', pegIndex })
-        const reward =
-          this.sm.ctx.activeModifier === 'bounty_storm'
-            ? CONFIG.bountyPegs.stormHitRewardBalls
-            : CONFIG.bountyPegs.hitRewardBalls
+        const reward = this.sm.hasModifier('bounty_storm')
+          ? CONFIG.roguelike.bountyStormHitBalls
+          : CONFIG.bountyPegs.hitRewardBalls
         const px = this.layout.pegs[pegIndex * 3]
         const py = this.layout.pegs[pegIndex * 3 + 1]
         const hits = this.sm.ctx.bountyPegHits.length
@@ -170,13 +175,12 @@ export class GameEngine {
       this.sm.dispatch({ t: 'BUMPER_HIT', index })
       const px = this.layout.pegs[index * 3]
       const py = this.layout.pegs[index * 3 + 1]
-      this.renderer.celebrateBumper(px, py)
+      const reward = this.sm.hasModifier('all_in') ? 0 : CONFIG.bumpers.rewardBalls
+      this.renderer.celebrateBumper(px, py, reward)
       soundManager.playBumper()
-      const reward =
-        this.sm.ctx.activeModifier === 'bumper_frenzy'
-          ? CONFIG.bumpers.rewardBalls * 3
-          : CONFIG.bumpers.rewardBalls
-      this.hooks.onBumperReward?.(reward)
+      if (reward > 0) {
+        this.hooks.onBumperReward?.(reward)
+      }
 
       if (this.sm.ctx.bumperCharge >= this.sm.bumperChargeTarget) {
         this.sm.resetBumperCharge()
@@ -336,22 +340,30 @@ export class GameEngine {
     return Math.max(0, Math.min(1, ph <= 1 ? ph : 2 - ph))
   }
 
-  /** 推进顶部滑动奖励门（含 R 光环加宽 +15% 与 NO.13 双门齐开）并检测过门 */
+  /** 推进顶部滑动奖励门（含 R 光环加宽 +15%、NO.13 双门窄门与重力/玻璃大炮门速）并检测过门 */
   private updateBonusGate(dtSec: number): void {
     const L = this.layout
+    const rl = CONFIG.roguelike
     const wideBoost = this.sm.relics.wideGate ? CONFIG.relics.luckyGateWidthBoost : 1
-    const gateW = CONFIG.bonusGate.width * wideBoost
+    const dualGate = this.sm.hasModifier('dual_gate')
+    const narrowScale = dualGate ? rl.dualGateWidthScale : 1
+    const gateW = CONFIG.bonusGate.width * wideBoost * narrowScale
     const halfGate = gateW / 2
     const minX = L.lanes.left + L.lanes.width + halfGate + 8
     const maxX = L.lanes.left + L.lanes.width * (L.lanes.count - 1) - halfGate - 8
     const midX = (minX + maxX) * 0.5
     const amp = Math.max(10, (maxX - minX) * 0.5)
 
-    this.gatePhase += CONFIG.bonusGate.speedRad * dtSec
+    let speedScale = 1
+    if (this.sm.hasModifier('low_gravity')) speedScale *= rl.lowGravityGateSpeedScale
+    if (this.sm.hasModifier('glass_cannon') && this.sm.ctx.litLanes.length === 1) {
+      speedScale *= rl.glassCannonGateSpeedScale
+    }
+
+    this.gatePhase += CONFIG.bonusGate.speedRad * speedScale * dtSec
     this.gateX = midX + Math.sin(this.gatePhase) * amp
     this.secondGateX = midX - Math.sin(this.gatePhase) * amp
 
-    const dualGate = this.sm.ctx.activeModifier === 'dual_gate'
     this.renderer.gateWidth = gateW
     this.renderer.gateX = this.gateX
     this.renderer.dualGateActive = dualGate
@@ -504,11 +516,31 @@ export class GameEngine {
 
     if (phase === 'PHYSICS') {
       soundManager.playLaunch()
+      if (ctx.sweetSpotHit) {
+        this.renderer.celebrateSweetSpot(CONFIG.roguelike.sweetSpotMultBonus)
+        soundManager.playFever()
+        this.hooks.onSweetSpotHit?.(CONFIG.roguelike.sweetSpotMultBonus)
+      }
       this.primaryGate1Checked = false
       this.primaryGate2Checked = false
       this.companionGate1Checked = false
       this.companionGate2Checked = false
       this.lastReachBeatAt = 0
+
+      // 写入 NO.13 物理规则变异参数（100% 匹配确定性轨迹求解器，零跨洞瞬移）
+      const rl = CONFIG.roguelike
+      this.world.setPhysicsModifiers({
+        gravityScale: !ctx.isDoubleRound && this.sm.hasModifier('low_gravity') ? rl.lowGravityScale : 1,
+        pegRestitution:
+          !ctx.isDoubleRound && this.sm.hasModifier('super_bounce')
+            ? rl.superBounceRestitution
+            : CONFIG.physics.pegRestitution,
+        crosswindAccel:
+          !ctx.isDoubleRound && this.sm.hasModifier('crosswind')
+            ? ctx.crosswindDir * rl.crosswindAccel
+            : 0
+      })
+
       this.world.setTargetLane(ctx.targetLane)
       this.world.setCompanionTargetLane(ctx.companionTargetLane)
       this.world.launch(this.power)
@@ -525,6 +557,9 @@ export class GameEngine {
       }
       if (r && r.feverRushTriggered) {
         this.pendingRush = true
+      }
+      if (r && r.pinComboTriggered) {
+        this.hooks.onPinCombo?.(CONFIG.roguelike.superBounceComboBalls)
       }
       if (r && r.isWin) {
         const winLane =
@@ -558,6 +593,9 @@ export class GameEngine {
       } else if (r && r.bountyComboTriggered) {
         this.renderer.celebrate(ctx.targetLane, r.winBalls, `电弧三连炸 +${r.winBalls} 珠!`)
         soundManager.playFever()
+      } else if (r && r.pinComboTriggered) {
+        this.renderer.celebrate(ctx.targetLane, r.winBalls, `橡胶连撞 +${r.winBalls} 珠!`)
+        soundManager.playWin()
       } else if (r && r.collectorSlotHit) {
         this.renderer.celebrateCollectorSlot(ctx.targetLane)
         soundManager.playCardFlip()
@@ -566,7 +604,10 @@ export class GameEngine {
         soundManager.playCoin()
       }
       if (this.hooks.onSettle && r) this.hooks.onSettle(r, ctx)
-      const dur = r && (r.isWin || r.bountyComboTriggered) ? SETTLE_WIN_MS : SETTLE_LOSE_MS
+      const dur =
+        r && (r.isWin || r.bountyComboTriggered || r.pinComboTriggered)
+          ? SETTLE_WIN_MS
+          : SETTLE_LOSE_MS
       this.settleDoneAt = Date.now() + dur
       return
     }

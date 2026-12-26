@@ -124,4 +124,74 @@ console.log(
   ` 折合平均需打 ${rarityCounts.SSR > 0 ? Math.round(N / rarityCounts.SSR) : '∞'} 局才能出 1 张 SSR 锦鲤卡`
 )
 
+import { StateMachine } from '../src/game/core/stateMachine'
+
+console.log('\n═══ NO.13 命运改装机 · 10 词条单卡 RTP 公平性校验（各 10,000 局） ═══')
+console.log('词条 ID        | 名称       | 胜率   |  RTP')
+let chaosTotalBet = 0
+let chaosTotalWin = 0
+const PER_MOD = Math.max(5000, Math.floor(N / CONFIG.modifiers.length))
+for (const mod of CONFIG.modifiers) {
+  let modBet = 0
+  let modWin = 0
+  let modWins = 0
+  let clock = 1000
+  const modRng = mulberry32(20261300 + CONFIG.modifiers.indexOf(mod) * 97)
+  const sm = new StateMachine({
+    rng: modRng,
+    initialMachine: 'chaos',
+    now: () => clock
+  })
+  for (let i = 0; i < PER_MOD; i++) {
+    // 强制每局固定测试当前单张词条，清空连胜以测纯净单卡 EV
+    sm.ctx.comboCount = 0
+    sm.ctx.feverActive = false
+    sm.ctx.activeModifiers = [mod.id]
+    sm.ctx.activeModifier = mod.id
+    sm.ctx.modifierCycleRound = 0
+
+    const bet = 10
+    sm.dispatch({ t: 'INSERT', n: bet })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock += 2000
+    sm.tick()
+    sm.dispatch({ t: 'CHARGE_START' })
+    // 模拟真实玩家：15% 黄金甜蜜区约 35% 概率精准松手命中
+    let p = 0.15 + modRng() * 0.8
+    if (mod.id === 'sweet_spot' && sm.ctx.sweetSpotRange && modRng() < 0.35) {
+      p = (sm.ctx.sweetSpotRange[0] + sm.ctx.sweetSpotRange[1]) * 0.5
+    }
+    sm.dispatch({ t: 'CHARGE_END', power: p })
+    // 模拟真实物理：双门巡航窄门约 12% 单穿、超级橡胶钉约 18% 达到 >=16 次撞钉、电弧风暴约 10% 三连撞
+    if (mod.id === 'dual_gate' && modRng() < 0.14) sm.dispatch({ t: 'GATE_HIT' })
+    if (mod.id === 'super_bounce' && modRng() < 0.18) {
+      for (let h = 0; h < CONFIG.roguelike.superBounceComboHits; h++) sm.dispatch({ t: 'PEG_HIT' })
+    }
+    if (mod.id === 'bounty_storm' && modRng() < 0.1) {
+      for (const peg of sm.ctx.bountyPegIndices.slice(0, 3)) {
+        sm.dispatch({ t: 'BOUNTY_PEG_HIT', pegIndex: peg })
+      }
+    }
+    sm.dispatch({
+      t: 'LANDED',
+      lane: sm.ctx.targetLane,
+      companionLane: sm.ctx.companionTargetLane >= 0 ? sm.ctx.companionTargetLane : undefined
+    })
+    const res = sm.ctx.lastSettle!
+    modBet += bet
+    modWin += res.winBalls
+    if (res.isWin) modWins++
+    sm.dispatch({ t: 'SETTLE_DONE' })
+  }
+  chaosTotalBet += modBet
+  chaosTotalWin += modWin
+  const modRtp = modWin / modBet
+  console.log(
+    ` ${mod.id.padEnd(13)} | ${mod.name.padEnd(6, '　')} | ${(modWins / PER_MOD).toFixed(3)} | ${modRtp.toFixed(4)}`
+  )
+}
+console.log(
+  `\nNO.13 综合单卡均值 RTP = ${(chaosTotalWin / chaosTotalBet).toFixed(4)}（基准目标 ${CONFIG.targetRTP}±0.05）`
+)
 console.log('\n✅ 模拟完成')
+

@@ -230,10 +230,40 @@ export function drawMysteryStakes(rng: RNG, cfg: typeof CONFIG = CONFIG): number
   return picked
 }
 
-/** NO.13 命运改装机：随机抽取本局 Roguelike 机械词条 */
+/** NO.13 命运改装机：随机抽取 1 个 Roguelike 机械词条（兜底用） */
 export function rollModifier(rng: RNG, cfg: typeof CONFIG = CONFIG) {
   const list = cfg.modifiers
   return list[Math.floor(rng() * list.length)]
+}
+
+/**
+ * NO.13 命运改装机：3 选 1 改装抽牌（尽量保证 1 高危双刃剑 + 1 物理变异 + 1 技巧机关，
+ * 且自动排除当前周期已持有的词条）。
+ */
+export function drawModifierChoices(
+  rng: RNG,
+  excludeIds: readonly string[] = [],
+  cfg: typeof CONFIG = CONFIG
+) {
+  const excluded = new Set(excludeIds)
+  const available = cfg.modifiers.filter((m) => !excluded.has(m.id))
+  const categories = ['risk', 'physics', 'skill'] as const
+  const picked: (typeof cfg.modifiers)[number][] = []
+
+  for (const cat of categories) {
+    const pool = available.filter((m) => m.category === cat && !picked.includes(m))
+    if (pool.length > 0) {
+      picked.push(pool[Math.floor(rng() * pool.length)])
+    }
+  }
+
+  // 若某一分类被排除光，从剩余可用词条补足至 3 张
+  const rest = available.filter((m) => !picked.includes(m))
+  while (picked.length < 3 && rest.length > 0) {
+    const idx = Math.floor(rng() * rest.length)
+    picked.push(rest.splice(idx, 1)[0])
+  }
+  return picked
 }
 
 /** 从非弹跳钉候选池中随机抽取不重复的赏金电弧钉索引 */

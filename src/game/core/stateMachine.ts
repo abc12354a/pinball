@@ -3,12 +3,15 @@ import {
   getMachineDef,
   type GadgetId,
   type MachineDef,
-  type MachineId
+  type MachineId,
+  type ModifierDef,
+  type ModifierId
 } from '../../config/config'
 import {
   calcWinPoints,
   computeSettle,
   drawCardForMult,
+  drawModifierChoices,
   drawMysteryStakes,
   litLanesOf,
   pickAdjacentUnlitLane,
@@ -29,7 +32,7 @@ import type { CardRelics, GameEvent, Phase, RoundContext, SettleResult } from '.
  * - NO.04 经典均衡机：鎏金重球（150 珠充能 1.5× 暴击 + 保底出卡）+ 3 连胜 FEVER 十连珠狂潮
  * - NO.07 狂暴高倍机：4×–20× + 4 颗弹跳钉 + 机械翻牌 JACKPOT 累计大奖池
  * - NO.09 集卡专机：双翡翠抽卡槽 + 3 颗随机赏金电弧钉（三连撞炸 +15 珠 + 赠卡）
- * - NO.13 命运改装机：每局随机 Roguelike 机械词条（双门 / 倍增×1.5 / 宽灯+2 / 电弧风暴 / 弹跳狂潮）
+ * - NO.13 命运改装机：3 局肉鸽改装契约（3 选 1 抽牌，最多 2 张联动，10 张平衡词条含双刃剑/物理变异/蓄力甜蜜点）
  * - 全局：高倍听牌慢动作 / 稀有图鉴永久被动光环 / 顶部滑动奖励门 / 5 款黑科技道具 / 翻倍博弈
  */
 
@@ -47,6 +50,7 @@ export interface MachineDeps {
 }
 
 const PHYSICS_SAFETY_MS = 8000
+const LOW_GRAVITY_SAFETY_MS = 10500
 const DEFAULT_RELICS: CardRelics = { wideGate: false, fastOverdrive: false, koiAura: false }
 
 function defaultBountyCandidates(machine: MachineDef): number[] {
@@ -83,6 +87,12 @@ function freshCtx(machineId: MachineId): RoundContext {
     doubleStake: 0,
     isGoldenBall: false,
     activeModifier: null,
+    activeModifiers: [],
+    modifierCycleRound: 0,
+    crosswindDir: 0,
+    sweetSpotRange: null,
+    sweetSpotHit: false,
+    pegHits: 0,
     bountyPegIndices: [],
     bountyPegHits: [],
     gateHits: 0,
@@ -104,6 +114,7 @@ export class StateMachine {
   private getBountyCandidates?: () => number[]
   private now: () => number
   private listeners: MachineListener[] = []
+  private skippedSecondModifier = false
   version = 0
 
   constructor(deps: MachineDeps) {
@@ -123,6 +134,31 @@ export class StateMachine {
 
   get relics(): CardRelics {
     return this.getRelics()
+  }
+
+  /** 判断 NO.13 当前是否持有指定词条 */
+  hasModifier(id: ModifierId): boolean {
+    return this.ctx.activeModifiers.includes(id)
+  }
+
+  /** NO.13 是否需要在本局开球前弹出「3 选 1 改装抽牌」 */
+  get needsModifierDraft(): boolean {
+    if (this.machineDef.signatureFeature !== 'modifiers') return false
+    if (this.phase !== 'IDLE' && this.phase !== 'READY') return false
+    if (this.ctx.activeModifiers.length === 0) return true
+    if (
+      this.ctx.modifierCycleRound === 1 &&
+      this.ctx.activeModifiers.length < this.cfg.roguelike.maxActiveModifiers &&
+      !this.skippedSecondModifier
+    ) {
+      return true
+    }
+    return false
+  }
+
+  /** 为 NO.13 生成 3 选 1 候选改装词条（自动排除当前已持有词条） */
+  rollModifierDraftChoices(): ModifierDef[] {
+    return drawModifierChoices(this.rng, this.ctx.activeModifiers, this.cfg)
   }
 
   /** 当前机台与图鉴光环下的弹跳钉充能目标次数（SR 光环 5→4） */
@@ -161,7 +197,7 @@ export class StateMachine {
     this.notify()
   }
 
-  /** 冲榜赛开启或结束时重置连胜与盘面计数 */
+  /** 冲榜赛开启或结束时重置连胜、盘面计数与 NO.13 改装周期 */
   resetSessionState(): void {
     if (this.phase !== 'IDLE') return
     this.ctx.comboCount = 0
@@ -169,7 +205,18 @@ export class StateMachine {
     this.ctx.lossStreak = 0
     this.ctx.bumperCharge = 0
     this.ctx.lastSettle = null
+    this.clearModifierCycle()
     this.notify()
+  }
+
+  private clearModifierCycle(): void {
+    this.ctx.activeModifiers = []
+    this.ctx.activeModifier = null
+    this.ctx.modifierCycleRound = 0
+    this.ctx.crosswindDir = 0
+    this.ctx.sweetSpotRange = null
+    this.ctx.sweetSpotHit = false
+    this.skippedSecondModifier = false
   }
 
   dispatch(e: GameEvent): void {
@@ -179,6 +226,12 @@ export class StateMachine {
         break
       case 'SET_MACHINE':
         this.onSetMachine(e.machineId)
+        break
+      case 'SELECT_MODIFIER':
+        this.onSelectModifier(e.modifierId)
+        break
+      case 'SKIP_SECOND_MODIFIER':
+        this.onSkipSecondModifier()
         break
       case 'START_FREE_ROUND':
         this.onStartFreeRound(e.bet)
@@ -191,6 +244,9 @@ export class StateMachine {
         break
       case 'GATE_HIT':
         this.onGateHit()
+        break
+      case 'PEG_HIT':
+        this.onPegHit()
         break
       case 'BOUNTY_PEG_HIT':
         this.onBountyPegHit(e.pegIndex)
@@ -231,14 +287,16 @@ export class StateMachine {
       case 'BET_WINDOW':
         if (nowMs >= this.ctx.windowEndTs) this.enterFire()
         break
-      case 'PHYSICS':
-        if (nowMs - this.ctx.physicsStartTs > PHYSICS_SAFETY_MS) {
+      case 'PHYSICS': {
+        const limit = this.hasModifier('low_gravity') ? LOW_GRAVITY_SAFETY_MS : PHYSICS_SAFETY_MS
+        if (nowMs - this.ctx.physicsStartTs > limit) {
           this.onLanded(
             this.ctx.targetLane,
             this.ctx.companionTargetLane >= 0 ? this.ctx.companionTargetLane : undefined
           )
         }
         break
+      }
     }
   }
 
@@ -247,10 +305,31 @@ export class StateMachine {
   private onSetMachine(machineId: MachineId): void {
     this.requirePhase('IDLE')
     this.ctx.machineId = machineId
-    this.ctx.activeModifier = null
+    this.clearModifierCycle()
     this.ctx.bountyPegIndices = []
     this.ctx.bountyPegHits = []
     this.ctx.isGoldenBall = false
+    this.notify()
+  }
+
+  /** NO.13 玩家从 3 选 1 改装面板选定词条 */
+  private onSelectModifier(modifierId: ModifierId): void {
+    if (this.machineDef.signatureFeature !== 'modifiers') return
+    if (this.phase !== 'IDLE' && this.phase !== 'READY') return
+    if (!this.cfg.modifiers.some((m) => m.id === modifierId)) return
+    if (this.ctx.activeModifiers.includes(modifierId)) return
+
+    const next = [...this.ctx.activeModifiers, modifierId].slice(
+      -this.cfg.roguelike.maxActiveModifiers
+    )
+    this.ctx.activeModifiers = next
+    this.ctx.activeModifier = next[0] ?? null
+    this.notify()
+  }
+
+  private onSkipSecondModifier(): void {
+    if (this.machineDef.signatureFeature !== 'modifiers') return
+    this.skippedSecondModifier = true
     this.notify()
   }
 
@@ -285,8 +364,44 @@ export class StateMachine {
     this.ctx.mult = 2
     this.ctx.baseMult = 2
     this.ctx.litLanes = [...this.cfg.doubleChallenge.litLanes]
+    this.ctx.sweetSpotRange = null
+    this.ctx.sweetSpotHit = false
+    this.ctx.crosswindDir = 0
     this.ctx.roundSeq++
     this.enterFire()
+  }
+
+  /** 根据基础倍数与当前激活的 NO.13 词条组合计算最终倍数与亮灯轨道 */
+  private applyModifiersToMultAndLamps(
+    rawMult: number,
+    includeExtraLampGadget: boolean
+  ): { mult: number; lit: number[] } {
+    const rl = this.cfg.roguelike
+    let mult = rawMult
+    if (this.hasModifier('glass_cannon')) {
+      mult = Math.ceil(mult * rl.glassCannonMultScale)
+    }
+    if (this.hasModifier('edge_ambush')) {
+      mult += rl.edgeAmbushMultBonus
+    }
+
+    const baseLitCount = litLanesOf(rawMult, this.cfg, this.machineDef).length
+    const extraLamps = this.hasModifier('crosswind') && baseLitCount <= 2 ? 1 : 0
+    let lit = this.buildLitLanes(rawMult, includeExtraLampGadget, extraLamps)
+
+    // 玻璃大炮代价：亮 >=2 灯时熄灭 1 盏（从中间位置移除，减少高权重轨）
+    if (this.hasModifier('glass_cannon') && lit.length >= 2) {
+      const removeIdx = Math.floor(lit.length / 2)
+      lit.splice(removeIdx, 1)
+    }
+
+    // 边缘奇袭：压缩并转移至最外侧 1/12 号边缘轨（高倍单灯保留 1 盏）
+    if (this.hasModifier('edge_ambush') && lit.length > 0) {
+      const count = lit.length >= 2 ? Math.min(2, rl.edgeLanesPriority.length) : 1
+      lit = rl.edgeLanesPriority.slice(0, count).sort((a, b) => a - b)
+    }
+
+    return { mult, lit }
   }
 
   private onApplyGadget(gadget: GadgetId): void {
@@ -297,13 +412,9 @@ export class StateMachine {
       const hasExtraLamp = this.ctx.activeGadgets.includes('extra_lamp')
       const raw = rollHighMult(this.rng, this.cfg, m)
       this.ctx.baseMult = raw
-      this.ctx.mult =
-        this.ctx.activeModifier === 'overclock_mult' ? Math.ceil(raw * 1.5) : raw
-      this.ctx.litLanes = this.buildLitLanes(
-        raw,
-        hasExtraLamp,
-        this.ctx.activeModifier === 'wide_lamps' ? 2 : 0
-      )
+      const applied = this.applyModifiersToMultAndLamps(raw, hasExtraLamp)
+      this.ctx.mult = applied.mult
+      this.ctx.litLanes = applied.lit
       this.ctx.rollEndTs = this.now() + Math.round(this.cfg.mult.rollAnimMs * 0.72)
       this.setPhase('ROLL_MULT')
       return
@@ -331,12 +442,18 @@ export class StateMachine {
     }
   }
 
-  /** 球穿过顶部滑动奖励门：即时 +2× 倍数（NO.13 双门齐开可多次触发） */
+  /** 球穿过顶部滑动奖励门：即时 +2× 倍数（NO.13 双门巡航可连穿 +4×） */
   private onGateHit(): void {
     if (this.phase !== 'PHYSICS' || this.ctx.isDoubleRound) return
     this.ctx.gateHits++
     this.ctx.mult += this.cfg.bonusGate.multBonus
     this.notify()
+  }
+
+  /** 记录本局普通钉碰撞次数（用于 NO.13 超级橡胶钉连撞彩蛋） */
+  private onPegHit(): void {
+    if (this.phase !== 'PHYSICS' || this.ctx.isDoubleRound) return
+    this.ctx.pegHits++
   }
 
   /** NO.09 / NO.13 撞击通电赏金电弧钉（每颗钉单局最多计 1 次） */
@@ -377,6 +494,18 @@ export class StateMachine {
     const p = Math.max(0, Math.min(1, power))
     const m = this.machineDef
 
+    // NO.13 蓄力甜蜜点：精准松手命中黄金区间即时 +2× 倍数！
+    if (
+      !this.ctx.isDoubleRound &&
+      this.hasModifier('sweet_spot') &&
+      this.ctx.sweetSpotRange &&
+      p >= this.ctx.sweetSpotRange[0] &&
+      p <= this.ctx.sweetSpotRange[1]
+    ) {
+      this.ctx.sweetSpotHit = true
+      this.ctx.mult += this.cfg.roguelike.sweetSpotMultBonus
+    }
+
     if (this.ctx.isDoubleRound) {
       this.ctx.targetLane = pickLane(
         this.rng,
@@ -392,7 +521,7 @@ export class StateMachine {
       this.ctx.companionTargetLane = -1
     } else {
       const hasLucky = this.ctx.activeGadgets.includes('lucky_bias')
-      const hasTwin = this.ctx.activeGadgets.includes('twin_ball')
+      const hasTwin = this.ctx.activeGadgets.includes('twin_ball') || this.hasModifier('twin_split')
       const opts = {
         mult: this.ctx.mult,
         power: p,
@@ -413,7 +542,7 @@ export class StateMachine {
 
   private onBumperHit(_index: number): void {
     this.ctx.bumperHits++
-    const chargeInc = this.ctx.activeModifier === 'bumper_frenzy' ? 2 : 1
+    const chargeInc = this.hasModifier('low_gravity') ? 2 : 1
     this.ctx.bumperCharge += chargeInc
     this.notify()
   }
@@ -430,6 +559,7 @@ export class StateMachine {
 
     const m = this.machineDef
     const relics = this.relics
+    const rl = this.cfg.roguelike
 
     // 1. 翻倍博弈闪电局（按净增弹珠数 doubleStake 换算积分，避免重复计分）
     if (this.ctx.isDoubleRound) {
@@ -474,11 +604,18 @@ export class StateMachine {
     if (this.ctx.gateHits > 0) {
       settle.bonusGateTriggered = true
     }
+    if (this.ctx.sweetSpotHit) {
+      settle.sweetSpotHit = true
+    }
 
-    // NO.09 / NO.13 赏金电弧钉三连撞过载（无论是否中红灯均发放 +15 珠；NO.09 额外抽 1 张图鉴卡）
+    // NO.09 / NO.13 赏金电弧钉三连撞过载（无论是否中红灯均发放；NO.09 额外抽 1 张图鉴卡）
     if (this.ctx.bountyPegHits.length >= this.cfg.bountyPegs.comboTarget) {
       settle.bountyComboTriggered = true
-      settle.winBalls += this.cfg.bountyPegs.comboBonusBalls
+      const comboBalls =
+        m.signatureFeature === 'modifiers'
+          ? rl.bountyStormComboBalls
+          : this.cfg.bountyPegs.comboBonusBalls
+      settle.winBalls += comboBalls
       if (m.signatureFeature === 'bounty_slots') {
         const bonusCard = drawCardForMult(
           this.rng,
@@ -489,6 +626,12 @@ export class StateMachine {
         settle.cards++
         settle.cardIds.push(bonusCard.id)
       }
+    }
+
+    // NO.13 超级橡胶钉：单局普通钉累计撞击 >= 16 次解锁 +10 珠连撞彩蛋
+    if (this.hasModifier('super_bounce') && this.ctx.pegHits >= rl.superBounceComboHits) {
+      settle.pinComboTriggered = true
+      settle.winBalls += rl.superBounceComboBalls
     }
 
     this.ctx.isWin = settle.isWin
@@ -511,12 +654,27 @@ export class StateMachine {
         )
         settle.winBalls += bonus
       }
+
+      // 双球结算：若是 NO.13「双珠折半」且未消耗双球道具，单中 0.6× / 双中 1.5×
+      const isTwinSplitOnly =
+        this.hasModifier('twin_split') && !this.ctx.activeGadgets.includes('twin_ball')
       if (doubleHit) {
         settle.doubleHit = true
         if (settle.winBalls > 0) {
-          settle.winBalls = Math.round(settle.winBalls * this.cfg.gadgetParams.twinDoubleHitMult)
+          const multFactor = isTwinSplitOnly
+            ? rl.twinSplitDoubleScale
+            : this.cfg.gadgetParams.twinDoubleHitMult
+          settle.winBalls = Math.round(settle.winBalls * multFactor)
         }
+      } else if (isTwinSplitOnly && settle.winBalls > 0) {
+        settle.winBalls = Math.max(1, Math.round(settle.winBalls * rl.twinSplitSingleScale))
       }
+
+      // NO.13 孤注一掷：命中亮灯退珠额外 ×1.28
+      if (this.hasModifier('all_in') && settle.winBalls > 0) {
+        settle.winBalls = Math.round(settle.winBalls * rl.allInWinScale)
+      }
+
       // NO.04 鎏金重球：命中享 1.5× 暴击 + 保底至少 1 张图鉴卡
       if (this.ctx.isGoldenBall) {
         settle.goldenBallHit = true
@@ -564,7 +722,12 @@ export class StateMachine {
         settle.cards++
         settle.cardIds.push(slotCard.id)
       }
-      if (this.ctx.activeGadgets.includes('shield') && !this.ctx.isFreeRound) {
+      // NO.13「孤注一掷」禁用止损返还
+      if (
+        this.ctx.activeGadgets.includes('shield') &&
+        !this.ctx.isFreeRound &&
+        !this.hasModifier('all_in')
+      ) {
         settle.refundedBalls = Math.max(
           1,
           Math.round(this.ctx.betTotal * this.cfg.gadgetParams.shieldRefundRate)
@@ -572,7 +735,7 @@ export class StateMachine {
       }
     }
 
-    // 积分严格按最终获得的弹珠数换算（含暴击 / 奖池 / 电弧三连撞退珠；未获弹珠则严格为 0 分）
+    // 积分严格按最终获得的弹珠数换算（含暴击 / 奖池 / 电弧三连撞 / 连撞彩蛋退珠；未获弹珠则严格为 0 分）
     const finalPts = calcWinPoints(settle.winBalls, this.cfg)
     settle.winPoints = finalPts
     settle.totalPoints = finalPts
@@ -609,10 +772,13 @@ export class StateMachine {
     const rawMult = rollMult(this.rng, this.cfg, m)
     this.ctx.baseMult = rawMult
     this.ctx.overloadTriggered = false
-    this.ctx.activeModifier = null
     this.ctx.bountyPegIndices = []
     this.ctx.bountyPegHits = []
     this.ctx.isGoldenBall = false
+    this.ctx.sweetSpotHit = false
+    this.ctx.sweetSpotRange = null
+    this.ctx.crosswindDir = 0
+    this.ctx.pegHits = 0
 
     // NO.04 经典均衡机：满充能自动升级鎏金重球
     if (
@@ -623,18 +789,34 @@ export class StateMachine {
       this.ctx.isGoldenBall = true
     }
 
-    // NO.13 命运改装机：每局自动翻出 1 张 Roguelike 机械词条
+    // NO.13 命运改装机：若尚未通过 3 选 1 选定词条，自动兜底抽取 1 张
     if (m.signatureFeature === 'modifiers') {
-      this.ctx.activeModifier = rollModifier(this.rng, this.cfg).id
+      if (this.ctx.activeModifiers.length === 0) {
+        const rolled = rollModifier(this.rng, this.cfg).id
+        this.ctx.activeModifiers = [rolled]
+        this.ctx.activeModifier = rolled
+      } else {
+        this.ctx.activeModifier = this.ctx.activeModifiers[0] ?? null
+      }
+      if (this.hasModifier('crosswind')) {
+        this.ctx.crosswindDir = this.rng() < 0.5 ? -1 : 1
+      }
+      if (this.hasModifier('sweet_spot')) {
+        const w = this.cfg.roguelike.sweetSpotWidth
+        const start = Number((0.3 + this.rng() * (0.88 - w - 0.3)).toFixed(2))
+        this.ctx.sweetSpotRange = [start, Number((start + w).toFixed(2))]
+      }
+    } else {
+      this.ctx.activeModifiers = []
+      this.ctx.activeModifier = null
     }
 
     // NO.09（固定 3 颗）与 NO.13 电弧风暴词条（4 颗）：随机点亮赏金电弧钉
-    const bountyCount =
-      this.ctx.activeModifier === 'bounty_storm'
-        ? this.cfg.bountyPegs.stormCount
-        : m.signatureFeature === 'bounty_slots'
-          ? this.cfg.bountyPegs.count
-          : 0
+    const bountyCount = this.hasModifier('bounty_storm')
+      ? this.cfg.bountyPegs.stormCount
+      : m.signatureFeature === 'bounty_slots'
+        ? this.cfg.bountyPegs.count
+        : 0
     if (bountyCount > 0) {
       const candidates = this.getBountyCandidates
         ? this.getBountyCandidates()
@@ -642,16 +824,15 @@ export class StateMachine {
       this.ctx.bountyPegIndices = pickBountyPegIndices(this.rng, candidates, bountyCount)
     }
 
-    this.ctx.mult =
-      this.ctx.activeModifier === 'overclock_mult' ? Math.ceil(rawMult * 1.5) : rawMult
+    const applied = this.applyModifiersToMultAndLamps(rawMult, false)
+    this.ctx.mult = applied.mult
+    const lit = applied.lit
 
-    const extraLampsFromMod = this.ctx.activeModifier === 'wide_lamps' ? 2 : 0
-    const lit = this.buildLitLanes(rawMult, false, extraLampsFromMod)
-
-    // 高倍单灯档位小概率触发电路过载多亮 1 灯
+    // 高倍单灯档位小概率触发电路过载多亮 1 灯（NO.13 电弧风暴词条禁用过载加灯以平衡 EV）
     if (
       lit.length === 1 &&
       !this.ctx.feverActive &&
+      !this.hasModifier('bounty_storm') &&
       this.rng() < this.cfg.mystery.highMultOverloadChance
     ) {
       const bonusLane = pickAdjacentUnlitLane(lit, this.cfg.board.laneCount)
@@ -676,12 +857,13 @@ export class StateMachine {
   }
 
   private afterSettle(): void {
+    const wasDouble = this.ctx.isDoubleRound
     this.setPhase('BONUS_CHECK')
-    this.resetRound()
+    this.resetRound(wasDouble)
     this.setPhase('IDLE')
   }
 
-  private resetRound(): void {
+  private resetRound(wasDoubleRound = false): void {
     this.ctx.betTotal = 0
     this.ctx.mult = 0
     this.ctx.baseMult = 0
@@ -695,12 +877,25 @@ export class StateMachine {
     this.ctx.isDoubleRound = false
     this.ctx.doubleStake = 0
     this.ctx.isGoldenBall = false
-    this.ctx.activeModifier = null
     this.ctx.bountyPegIndices = []
     this.ctx.bountyPegHits = []
     this.ctx.gateHits = 0
     this.ctx.activeGadgets = []
     this.ctx.bumperHits = 0
+    this.ctx.pegHits = 0
+    this.ctx.crosswindDir = 0
+    this.ctx.sweetSpotRange = null
+    this.ctx.sweetSpotHit = false
+
+    // NO.13 推进 3 局改装契约周期（满 3 局后自动清盘，下局重新 3 选 1 构筑）
+    if (this.machineDef.signatureFeature === 'modifiers' && !wasDoubleRound) {
+      this.ctx.modifierCycleRound++
+      if (this.ctx.modifierCycleRound >= this.cfg.roguelike.cycleRounds) {
+        this.clearModifierCycle()
+      }
+    } else if (this.machineDef.signatureFeature !== 'modifiers') {
+      this.clearModifierCycle()
+    }
   }
 
   private requirePhase(p: Phase): void {

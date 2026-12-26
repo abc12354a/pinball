@@ -423,4 +423,80 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     expect(sm.ctx.activeModifier).not.toBeNull()
     expect(CONFIG.modifiers.some((m) => m.id === sm.ctx.activeModifier)).toBe(true)
   })
+
+  it('NO.13 肉鸽 2.0：3 选 1 平衡抽牌、3 局双槽联动周期与蓄力甜蜜点/双刃剑/连撞彩蛋', () => {
+    const clock = { t: 1000 }
+    const sm = new StateMachine({
+      rng: mulberry32(202613),
+      initialMachine: 'chaos',
+      now: () => clock.t
+    })
+
+    // 1. 开局前需要 3 选 1 抽牌，且覆盖 risk / physics / skill 三类
+    expect(sm.needsModifierDraft).toBe(true)
+    const draft1 = sm.rollModifierDraftChoices()
+    expect(draft1).toHaveLength(3)
+    expect(new Set(draft1.map((c) => c.category)).size).toBe(3)
+
+    // 2. 选定第 1 张：蓄力甜蜜点
+    sm.dispatch({ t: 'SELECT_MODIFIER', modifierId: 'sweet_spot' })
+    expect(sm.ctx.activeModifiers).toEqual(['sweet_spot'])
+    expect(sm.needsModifierDraft).toBe(false)
+
+    // 第 1 局开球 → 精准命中甜蜜点区间 → 倍数即时 +2×
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += 2000
+    sm.tick()
+    expect(sm.ctx.sweetSpotRange).not.toBeNull()
+    const [sMin, sMax] = sm.ctx.sweetSpotRange!
+    const multBefore = sm.ctx.mult
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: (sMin + sMax) / 2 })
+    expect(sm.ctx.sweetSpotHit).toBe(true)
+    expect(sm.ctx.mult).toBe(multBefore + CONFIG.roguelike.sweetSpotMultBonus)
+
+    // 结束第 1 局 → 进入第 2 局前触发第 2 张词条抽牌（排除 sweet_spot）
+    sm.dispatch({ t: 'LANDED', lane: sm.ctx.targetLane })
+    sm.dispatch({ t: 'SETTLE_DONE' })
+    expect(sm.ctx.modifierCycleRound).toBe(1)
+    expect(sm.needsModifierDraft).toBe(true)
+    const draft2 = sm.rollModifierDraftChoices()
+    expect(draft2.some((c) => c.id === 'sweet_spot')).toBe(false)
+
+    // 3. 追加第 2 张：超级橡胶钉，验证 16 次撞钉触发 +10 珠连撞彩蛋
+    sm.dispatch({ t: 'SELECT_MODIFIER', modifierId: 'super_bounce' })
+    expect(sm.ctx.activeModifiers).toEqual(['sweet_spot', 'super_bounce'])
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += 2000
+    sm.tick()
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.1 })
+    for (let i = 0; i < CONFIG.roguelike.superBounceComboHits; i++) {
+      sm.dispatch({ t: 'PEG_HIT' })
+    }
+    const unlit = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].find((l) => !sm.ctx.litLanes.includes(l))!
+    sm.ctx.targetLane = unlit
+    sm.dispatch({ t: 'LANDED', lane: unlit })
+    expect(sm.ctx.lastSettle?.pinComboTriggered).toBe(true)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(CONFIG.roguelike.superBounceComboBalls)
+    sm.dispatch({ t: 'SETTLE_DONE' })
+
+    // 4. 第 3 局不弹窗，直接用 2 张联动打完，满 3 局自动清盘重抽
+    expect(sm.ctx.modifierCycleRound).toBe(2)
+    expect(sm.needsModifierDraft).toBe(false)
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += 2000
+    sm.tick()
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.5 })
+    sm.dispatch({ t: 'LANDED', lane: sm.ctx.targetLane })
+    sm.dispatch({ t: 'SETTLE_DONE' })
+    expect(sm.ctx.modifierCycleRound).toBe(0)
+    expect(sm.ctx.activeModifiers).toEqual([])
+    expect(sm.needsModifierDraft).toBe(true)
+  })
 })
+

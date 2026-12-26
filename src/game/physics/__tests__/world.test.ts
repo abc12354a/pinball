@@ -134,4 +134,36 @@ describe('PlinkoWorld 真实物理与零瞬移验证', () => {
       }
     })
   }
+
+  it('NO.13 物理规则变异（低重力 / 超级橡胶钉 / 侧风磁暴）：100% 纯物理自然落道且零跨洞瞬移', () => {
+    const regimes = [
+      { name: 'low_gravity', gravityScale: 0.62, pegRestitution: 0.52, crosswindAccel: 0 },
+      { name: 'super_bounce', gravityScale: 1, pegRestitution: 0.76, crosswindAccel: 0 },
+      { name: 'crosswind_right', gravityScale: 1, pegRestitution: 0.52, crosswindAccel: 155 },
+      { name: 'crosswind_left', gravityScale: 1, pegRestitution: 0.52, crosswindAccel: -155 }
+    ]
+    const world = new PlinkoWorld(layout)
+    for (const reg of regimes) {
+      for (let lane = 0; lane < 12; lane++) {
+        world.setPhysicsModifiers(reg)
+        world.setTargetLane(lane)
+        world.launch(0.2 + ((lane * 0.37) % 0.75))
+        let enteredLane = -1
+        let s = 0
+        while ((world.state === 'flying' || world.state === 'sinking') && s < 4000) {
+          world.step(1 / 120)
+          if (world.by >= layout.lanes.top) {
+            const cur = laneIndexOf(layout, world.bx)
+            if (enteredLane === -1) enteredLane = cur
+            expect(cur).toBe(enteredLane)
+          }
+          s++
+        }
+        expect(world.state).toBe('landed')
+        expect(enteredLane).toBe(lane)
+        expect(world.landedLane).toBe(lane)
+      }
+    }
+  })
 })
+

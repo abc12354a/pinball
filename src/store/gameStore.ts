@@ -130,10 +130,13 @@ export class GameStore {
         machineId: this.player.activeMachine
       }
       run.lastRecord = rec
-      const nextList = [...this.player.arcadeRunRecords, rec]
+      const sameMachine = [...this.player.arcadeRunRecords.filter((r) => r.machineId === rec.machineId), rec]
         .sort((a, b) => b.finalBalls - a.finalBalls)
         .slice(0, 5)
-      this.player.arcadeRunRecords = nextList
+      const otherMachines = this.player.arcadeRunRecords.filter((r) => r.machineId !== rec.machineId)
+      this.player.arcadeRunRecords = [...sameMachine, ...otherMachines].sort(
+        (a, b) => b.finalBalls - a.finalBalls
+      )
     }
   }
 

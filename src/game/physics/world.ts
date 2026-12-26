@@ -48,13 +48,35 @@ export interface CompanionBall {
   rng: RNG
 }
 
-const layoutBankCache = new WeakMap<BoardLayout, Map<number, SolvedTrajectory[]>>()
+export interface PhysicsModifiers {
+  gravityScale: number
+  pegRestitution: number
+  crosswindAccel: number
+}
 
-function getLaneBank(layout: BoardLayout): Map<number, SolvedTrajectory[]> {
-  let bank = layoutBankCache.get(layout)
+export const DEFAULT_PHYSICS_MODIFIERS: PhysicsModifiers = {
+  gravityScale: 1,
+  pegRestitution: CONFIG.physics.pegRestitution,
+  crosswindAccel: 0
+}
+
+function modCacheKey(mod: PhysicsModifiers): string {
+  return `${mod.gravityScale.toFixed(2)}|${mod.pegRestitution.toFixed(2)}|${Math.round(mod.crosswindAccel)}`
+}
+
+const layoutBankCache = new WeakMap<BoardLayout, Map<string, Map<number, SolvedTrajectory[]>>>()
+
+function getLaneBank(layout: BoardLayout, mod: PhysicsModifiers): Map<number, SolvedTrajectory[]> {
+  let byMod = layoutBankCache.get(layout)
+  if (!byMod) {
+    byMod = new Map<string, Map<number, SolvedTrajectory[]>>()
+    layoutBankCache.set(layout, byMod)
+  }
+  const key = modCacheKey(mod)
+  let bank = byMod.get(key)
   if (!bank) {
     bank = new Map<number, SolvedTrajectory[]>()
-    layoutBankCache.set(layout, bank)
+    byMod.set(key, bank)
   }
   return bank
 }
@@ -132,7 +154,12 @@ function collideBoardGeometry(b: BallState, L: BoardLayout, r: number, e: number
   }
 }
 
-function simulateNaturalDrop(layout: BoardLayout, power: number, seed: number): number {
+function simulateNaturalDrop(
+  layout: BoardLayout,
+  power: number,
+  seed: number,
+  mod: PhysicsModifiers
+): number {
   const cfg = CONFIG.physics
   const dt = cfg.fixedDt
   const rng = mulberry32(seed)
@@ -149,16 +176,20 @@ function simulateNaturalDrop(layout: BoardLayout, power: number, seed: number): 
   const pegCount = layout.pegCount
   const bumperIndices = layout.bumperIndices
   const r = layout.ballRadius
-  const gravity = cfg.gravity
-  const pegRest = cfg.pegRestitution
+  const gravity = cfg.gravity * mod.gravityScale
+  const pegRest = mod.pegRestitution
   const wallRest = cfg.wallRestitution
   const jitter = cfg.jitter
+  const wind = mod.crosswindAccel
   const bumperRest = CONFIG.bumpers.restitution
   const bumperR = CONFIG.bumpers.radius
   const landY = layout.lanes.landY
 
-  for (let step = 0; step < 1800; step++) {
+  for (let step = 0; step < 2600; step++) {
     b.bvy += gravity * dt
+    if (wind !== 0 && b.by >= layout.pegFieldTop && b.by <= layout.pegFieldBottom) {
+      b.bvx += wind * dt
+    }
     const sp2 = b.bvx * b.bvx + b.bvy * b.bvy
     if (sp2 < 1600) {
       b.bvx += (rng() - 0.5) * 45
@@ -222,9 +253,10 @@ function solveNaturalTrajectory(
   layout: BoardLayout,
   desiredPower: number,
   targetLane: number,
-  seedGen: () => number
+  seedGen: () => number,
+  mod: PhysicsModifiers
 ): SolvedTrajectory {
-  const bank = getLaneBank(layout)
+  const bank = getLaneBank(layout, mod)
   const clampP = (v: number) => Math.max(0.08, Math.min(1, v))
   const record = (lane: number, traj: SolvedTrajectory) => {
     if (lane < 0) return
@@ -246,7 +278,7 @@ function solveNaturalTrajectory(
   for (let i = 0; i < freshProbes; i++) {
     const seed = (seedGen() * 0xffffffff) >>> 0
     const tryPower = clampP(desiredPower + (seedGen() * 2 - 1) * 0.1)
-    const landed = simulateNaturalDrop(layout, tryPower, seed)
+    const landed = simulateNaturalDrop(layout, tryPower, seed, mod)
     if (landed === targetLane) {
       const hit = { power: tryPower, seed }
       record(landed, hit)
@@ -267,7 +299,7 @@ function solveNaturalTrajectory(
   for (let i = 0; i < 40; i++) {
     const seed = (seedGen() * 0xffffffff) >>> 0
     const tryPower = clampP(desiredPower + (seedGen() * 2 - 1) * 0.28)
-    const landed = simulateNaturalDrop(layout, tryPower, seed)
+    const landed = simulateNaturalDrop(layout, tryPower, seed, mod)
     if (landed === targetLane) {
       const hit = { power: tryPower, seed }
       record(landed, hit)
@@ -283,7 +315,7 @@ function solveNaturalTrajectory(
   for (let i = 0; i < 500; i++) {
     const seed = (seedGen() * 0xffffffff) >>> 0
     const tryPower = 0.08 + seedGen() * 0.92
-    const landed = simulateNaturalDrop(layout, tryPower, seed)
+    const landed = simulateNaturalDrop(layout, tryPower, seed, mod)
     if (landed === targetLane) {
       const hit = { power: tryPower, seed }
       record(landed, hit)
@@ -334,6 +366,7 @@ export class PlinkoWorld {
   private companionTargetLane = -1
   private landedDispatched = false
   private cfg = CONFIG.physics
+  private physMod: PhysicsModifiers = { ...DEFAULT_PHYSICS_MODIFIERS }
   private layout: BoardLayout
   private rng: RNG = mulberry32(1)
   private seedCounter = 1337
@@ -349,6 +382,14 @@ export class PlinkoWorld {
 
   setCompanionTargetLane(lane: number): void {
     this.companionTargetLane = lane
+  }
+
+  setPhysicsModifiers(mod: Partial<PhysicsModifiers>): void {
+    this.physMod = {
+      gravityScale: mod.gravityScale ?? DEFAULT_PHYSICS_MODIFIERS.gravityScale,
+      pegRestitution: mod.pegRestitution ?? DEFAULT_PHYSICS_MODIFIERS.pegRestitution,
+      crosswindAccel: mod.crosswindAccel ?? DEFAULT_PHYSICS_MODIFIERS.crosswindAccel
+    }
   }
 
   get target(): number {
@@ -393,7 +434,8 @@ export class PlinkoWorld {
         this.layout,
         desiredPower,
         this.targetLane,
-        Math.random
+        Math.random,
+        this.physMod
       )
       launchPower = solved.power
       seed = solved.seed
@@ -410,13 +452,14 @@ export class PlinkoWorld {
     this.landedDispatched = false
     this.state = 'flying'
 
-    // 双球弹射器：为副球同样求解一条 100% 真实的自然物理弹道（滞后 0.22s 出膛）
+    // 双球弹射器 / NO.13 双珠折半：为副球同样求解一条 100% 真实的自然物理弹道（滞后 0.22s 出膛）
     if (this.companionTargetLane >= 0) {
       const compSolved = solveNaturalTrajectory(
         this.layout,
         Math.min(1, desiredPower + 0.08),
         this.companionTargetLane,
-        Math.random
+        Math.random,
+        this.physMod
       )
       this.companion = {
         state: 'flying',
@@ -467,11 +510,17 @@ export class PlinkoWorld {
     }
     if (this.state !== 'flying') return
 
-    const { gravity, pegRestitution, wallRestitution, jitter } = this.cfg
+    const { wallRestitution, jitter } = this.cfg
+    const gravity = this.cfg.gravity * this.physMod.gravityScale
+    const pegRestitution = this.physMod.pegRestitution
+    const wind = this.physMod.crosswindAccel
     const L = this.layout
     const r = L.ballRadius
 
     this.bvy += gravity * dt
+    if (wind !== 0 && this.by >= L.pegFieldTop && this.by <= L.pegFieldBottom) {
+      this.bvx += wind * dt
+    }
     const sp2 = this.bvx * this.bvx + this.bvy * this.bvy
     if (sp2 < 1600) {
       this.bvx += (this.rng() - 0.5) * 45
@@ -542,11 +591,17 @@ export class PlinkoWorld {
     }
     if (c.state !== 'flying') return
 
-    const { gravity, pegRestitution, wallRestitution, jitter } = this.cfg
+    const { wallRestitution, jitter } = this.cfg
+    const gravity = isRush ? this.cfg.gravity : this.cfg.gravity * this.physMod.gravityScale
+    const pegRestitution = isRush ? this.cfg.pegRestitution : this.physMod.pegRestitution
+    const wind = isRush ? 0 : this.physMod.crosswindAccel
     const L = this.layout
     const r = L.ballRadius
 
     c.bvy += gravity * dt
+    if (wind !== 0 && c.by >= L.pegFieldTop && c.by <= L.pegFieldBottom) {
+      c.bvx += wind * dt
+    }
     const sp2 = c.bvx * c.bvx + c.bvy * c.bvy
     if (sp2 < 1600) {
       c.bvx += (c.rng() - 0.5) * 45
@@ -584,6 +639,7 @@ export class PlinkoWorld {
     this.trailLen = 0
     this.landedDispatched = false
     this.companion = null
+    this.physMod = { ...DEFAULT_PHYSICS_MODIFIERS }
   }
 
   private clampSpeed(b: BallState): void {
