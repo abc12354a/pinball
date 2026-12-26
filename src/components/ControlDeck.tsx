@@ -36,6 +36,10 @@ export interface ControlDeckProps {
   modifierCycleRound: number
   sweetSpotRange: [number, number] | null
   isRushActive: boolean
+  isPulseMachine: boolean
+  canActivePulse: boolean
+  activePulseUsed: boolean
+  portalWarps: number
   gadgetsOwned: Partial<Record<GadgetId, number>>
   activeGadgets: GadgetId[]
   lastSettle: SettleResult | null
@@ -47,6 +51,7 @@ export interface ControlDeckProps {
   onChargeStart: () => void
   onChargeEnd: () => void
   onFire: (power?: number) => void
+  onActivePulse: () => void
 }
 
 export default function ControlDeck({
@@ -68,6 +73,10 @@ export default function ControlDeck({
   modifierCycleRound,
   sweetSpotRange,
   isRushActive,
+  isPulseMachine,
+  canActivePulse,
+  activePulseUsed,
+  portalWarps,
   gadgetsOwned,
   activeGadgets,
   lastSettle,
@@ -78,7 +87,8 @@ export default function ControlDeck({
   onOpenGadgetShop,
   onChargeStart,
   onChargeEnd,
-  onFire
+  onFire,
+  onActivePulse
 }: ControlDeckProps) {
   const [windowPct, setWindowPct] = useState(0)
   const [holdingFire, setHoldingFire] = useState(false)
@@ -149,6 +159,11 @@ export default function ControlDeck({
   }
 
   const handleHeroPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    if (canActivePulse) {
+      e.preventDefault()
+      onActivePulse()
+      return
+    }
     if (!isFirePhase) return
     e.currentTarget.setPointerCapture(e.pointerId)
     holdStartRef.current = Date.now()
@@ -174,7 +189,7 @@ export default function ControlDeck({
   }
 
   const handleHeroClick = () => {
-    if (isFirePhase || isRushActive) return
+    if (isFirePhase || isRushActive || canActivePulse) return
     if (isIdleQuick) {
       onQuickPlay()
       return
@@ -199,6 +214,12 @@ export default function ControlDeck({
   if (isRushActive) {
     heroClass = 'busy'
     heroLabel = '⚡ FEVER 十连珠狂潮中…'
+  } else if (canActivePulse) {
+    heroClass = 'pulse-ready'
+    heroLabel = '⚡ 电磁上挑救球（1/1）'
+  } else if (phase === 'PHYSICS' && isPulseMachine && activePulseUsed) {
+    heroClass = 'busy'
+    heroLabel = '⚡ 脉冲已释放 · 等待落道…'
   } else if (isFirePhase) {
     heroClass = isChargingActive ? `fire charging tier-${chargeTier}` : 'fire ready-pulse'
     heroLabel = isChargingActive
@@ -228,7 +249,7 @@ export default function ControlDeck({
     heroLabel = '倍率转盘摇奖中…'
   }
 
-  const dotClass = isFirePhase ? 'fire' : canStart ? 'ready' : ''
+  const dotClass = isFirePhase || canActivePulse ? 'fire' : canStart ? 'ready' : ''
 
   return (
     <section className="operator-deck" aria-label="机台硬件操作台">
@@ -239,16 +260,18 @@ export default function ControlDeck({
             <span className={`oled-dot ${dotClass}`} />
             {isRushActive
               ? 'FEVER RUSH · 10 颗纯物理钢珠乱舞中！'
-              : isDoubleRound
-                ? '闪电翻倍局 · 6 灯亮起 (50% 翻倍)'
-                : isFreeRound
-                  ? '免费盲盒奇遇局 · 0 成本发射'
-                  : modDefs.length > 0
-                    ? `改装【${modDefs.map((d) => d.name).join(' + ')}】· 周期 ${Math.min(
-                        CONFIG.roguelike.cycleRounds,
-                        modifierCycleRound + 1
-                      )}/${CONFIG.roguelike.cycleRounds}`
-                    : PHASE_COPY[phase]}
+              : canActivePulse
+                ? '100% 纯自由物理 · 点按钮/盘面/空格 电磁上挑！'
+                : isDoubleRound
+                  ? '闪电翻倍局 · 6 灯亮起 (50% 翻倍)'
+                  : isFreeRound
+                    ? '免费盲盒奇遇局 · 0 成本发射'
+                    : modDefs.length > 0
+                      ? `改装【${modDefs.map((d) => d.name).join(' + ')}】· 周期 ${Math.min(
+                          CONFIG.roguelike.cycleRounds,
+                          modifierCycleRound + 1
+                        )}/${CONFIG.roguelike.cycleRounds}`
+                      : PHASE_COPY[phase]}
           </span>
           {isRushActive ? (
             <span className="live-chip fever">
@@ -316,7 +339,7 @@ export default function ControlDeck({
             <span style={{ color: 'var(--md-sys-color-primary)', fontWeight: 700 }}>
               {isDoubleRound
                 ? `命中任一亮灯直接翻倍至 +${betTotal * 2} 珠`
-                : `本局命中预计退珠 +${Math.round(
+                : `${portalWarps > 0 ? `🌀 跃迁 ×${portalWarps} · ` : ''}本局命中预计退珠 +${Math.round(
                     betTotal *
                       mult *
                       (isGoldenBall ? CONFIG.goldenBall.winMult : 1) *
@@ -349,11 +372,15 @@ export default function ControlDeck({
                   ? `JACKPOT 爆池(${lastSettle.jackpotWon})！`
                   : lastSettle.goldenBallHit
                     ? '鎏金重球暴击！'
-                    : lastSettle.doubleHit
-                      ? '双星暴击！'
-                      : lastSettle.sweetSpotHit
-                        ? '甜蜜点命中！'
-                        : '命中亮灯！'}
+                    : lastSettle.clutchPulseHit
+                      ? '极限压哨救球！'
+                      : lastSettle.portalWarps && lastSettle.portalWarps > 0
+                        ? `量子跃迁 ×${lastSettle.portalWarps}！`
+                        : lastSettle.doubleHit
+                          ? '双星暴击！'
+                          : lastSettle.sweetSpotHit
+                            ? '甜蜜点命中！'
+                            : '命中亮灯！'}
                 {lastSettle.winBalls > 0 ? ` +${lastSettle.winBalls} 珠` : ''}
                 {lastSettle.totalPoints ? ` · +${lastSettle.totalPoints} 积分` : ''}
                 {lastSettle.cards > 0 ? ` · ${lastSettle.cards} 图鉴卡` : ''}
@@ -498,6 +525,11 @@ export default function ControlDeck({
           )}
           <span className="hero-btn-content">
             <span>{heroLabel}</span>
+            {canActivePulse && (
+              <span className="hero-power-badge live tabular">
+                压哨 +{CONFIG.activePulse.clutchMultBonus}×
+              </span>
+            )}
             {isFirePhase && (
               <span className={`hero-power-badge tabular ${isChargingActive ? 'live' : ''}`}>
                 {isChargingActive
@@ -522,7 +554,7 @@ export default function ControlDeck({
             <kbd className="kbd-key">Enter</kbd> 开始
           </span>
           <span className="kbd-item">
-            <kbd className="kbd-key">Space</kbd> 长按蓄力发射
+            <kbd className="kbd-key">Space</kbd> {isPulseMachine ? '蓄力 / 空中上挑' : '长按蓄力发射'}
           </span>
         </div>
       </div>

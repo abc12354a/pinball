@@ -165,5 +165,85 @@ describe('PlinkoWorld 真实物理与零瞬移验证', () => {
       }
     }
   })
+
+  it('NO.18 破核晶核 / NO.21 量子传送门：全 12 轨确定性纯物理自然落道且零跨洞瞬移', () => {
+    const regimes = [
+      {
+        name: 'NO.18 core_breaker',
+        gravityScale: 1,
+        pegRestitution: 0.52,
+        crosswindAccel: 0,
+        coreBreakerActive: true,
+        portalActive: false
+      },
+      {
+        name: 'NO.21 quantum_portal',
+        gravityScale: 1,
+        pegRestitution: 0.52,
+        crosswindAccel: 0,
+        coreBreakerActive: false,
+        portalActive: true
+      }
+    ]
+    const world = new PlinkoWorld(layout)
+    for (const reg of regimes) {
+      for (let lane = 0; lane < 12; lane++) {
+        world.setPhysicsModifiers(reg)
+        world.setTargetLane(lane)
+        world.launch(0.25 + ((lane * 0.29) % 0.7))
+        let enteredLane = -1
+        let s = 0
+        while ((world.state === 'flying' || world.state === 'sinking') && s < 4500) {
+          world.step(1 / 120)
+          if (world.by >= layout.lanes.top) {
+            const cur = laneIndexOf(layout, world.bx)
+            if (enteredLane === -1) enteredLane = cur
+            expect(cur).toBe(enteredLane)
+          }
+          s++
+        }
+        expect(world.state).toBe('landed')
+        expect(enteredLane).toBe(lane)
+        expect(world.landedLane).toBe(lane)
+      }
+    }
+  })
+
+  it('NO.24 脉冲微操机：100% 纯自由物理 + 空中电磁上挑救球脉冲', () => {
+    const world = new PlinkoWorld(layout)
+    world.setPhysicsModifiers({
+      gravityScale: 1,
+      pegRestitution: 0.52,
+      crosswindAccel: 0,
+      coreBreakerActive: false,
+      portalActive: false
+    })
+    world.setTargetLane(-1)
+    world.launch(0.62)
+
+    let pulsed = false
+    let vyBefore = 0
+    let vyAfter = 0
+    let s = 0
+    while ((world.state === 'flying' || world.state === 'sinking') && s < 4000) {
+      world.step(1 / 120)
+      if (!pulsed && world.state === 'flying' && world.bvy > 0 && world.by >= layout.lanes.top - 48) {
+        vyBefore = world.bvy
+        const res = world.triggerActivePulse([5, 6])
+        expect(res.fired).toBe(true)
+        expect(res.isClutch).toBe(true)
+        vyAfter = world.bvy
+        pulsed = true
+      }
+      s++
+    }
+    expect(pulsed).toBe(true)
+    expect(vyBefore).toBeGreaterThan(0)
+    expect(vyAfter).toBeLessThan(0) // 电磁上挑将球向上弹起
+    expect(world.state).toBe('landed')
+    expect(world.landedLane).toBeGreaterThanOrEqual(0)
+    expect(world.landedLane).toBeLessThan(12)
+  })
 })
+
 

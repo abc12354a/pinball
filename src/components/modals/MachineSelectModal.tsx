@@ -72,7 +72,7 @@ export default function MachineSelectModal({
       </div>
 
       <div className="hardware-label">
-        <span>4 台机台各有独立珐琅漆面与招牌专属玩法</span>
+        <span>7 台机台各有独立主题色面与招牌专属玩法</span>
         <span className="tabular">当前积分 {p.points}</span>
       </div>
 

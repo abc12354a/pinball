@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config/config'
 import type { BoardLayout } from './board'
 import type { PlinkoWorld } from '../physics/world'
-import { SINK_DEPTH } from '../physics/world'
+import { isPegClearedByCore, SINK_DEPTH } from '../physics/world'
 import type { StateMachine } from '../core/stateMachine'
 import type { Phase } from '../core/types'
 import { ParticlePool, ScreenShake, FloatingTextPool, PayoutHopper } from './effects'
@@ -14,6 +14,7 @@ import { ParticlePool, ScreenShake, FloatingTextPool, PayoutHopper } from './eff
  * - 顶部 M3 胶囊滑动奖励门 + 圆润漏斗导板
  * - 带轻量投影与 Material Ripple 碰撞水波纹的精钢钉阵
  * - Material FAB 风格多层圆环弹跳钉（Pop Bumper）
+ * - NO.18 悬浮 Boss 能量晶核、NO.21 蓝橙量子传送门、NO.24 电磁上挑压哨区与冲击波
  * - 底部 12 轨卡片式收球槽 + 高对比度发光目标灯柱
  * - M3 Elevated 倍数卡片 + 蓄力时发光圆环进度与轨道能量条
  */
@@ -33,6 +34,7 @@ export class Renderer {
   private payoutShown = 0
   private payoutTimer = 0
   private elapsed = 0
+  private pulseWave = { active: false, t: 0, x: 0, y: 0, isClutch: false }
 
   /** 顶部滑动奖励门参数（由引擎每帧写入，支持 R 光环加宽与 NO.13 双门） */
   gateX = 187.5
@@ -42,10 +44,16 @@ export class Renderer {
   /** 听牌慢动作聚光灯强度（0..1）与目标轨道中心 X */
   reachIntensity = 0
   reachTargetX = 187.5
-  /** NO.07 机械翻牌奖池、NO.04 金球充能、SSR 锦鲤金边 */
+  /** NO.07 机械翻牌奖池、NO.04 金球充能、NO.18 Boss 晶核、SSR 锦鲤金边 */
   jackpotPool: number = CONFIG.jackpot.initialBalls
   goldenCharge = 0
   koiAuraActive = false
+  coreState = {
+    level: 1,
+    hp: CONFIG.coreBreaker.tiers[0].maxHp as number,
+    maxHp: CONFIG.coreBreaker.tiers[0].maxHp as number,
+    name: CONFIG.coreBreaker.tiers[0].name as string
+  }
   chargePower = 0
   externalCharging = false
   ballSkin = { color: '#64748b', glow: '#1e293b' }
@@ -210,6 +218,53 @@ export class Renderer {
     this.floatingTexts.spawn(reward > 0 ? `+${reward} 珠` : '充能!', x, y - 16, '#e37400', 17)
   }
 
+  /** NO.18 破核打砖块机：撞击 Boss 能量晶核掉碎片 */
+  celebrateCoreHit(x: number, y: number, shardBalls: number): void {
+    this.shake.addTrauma(0.32)
+    this.particles.burst(x, y, 20, ['#f9ab00', '#e37400', '#fff7e6'])
+    this.floatingTexts.spawn(`晶核 -1 HP · +${shardBalls}珠`, x, y - 26, '#b25e09', 15)
+  }
+
+  /** NO.18 破核打砖块机：击碎 Boss 能量晶核爆仓 */
+  celebrateCoreShatter(x: number, y: number, shatterBalls: number, tierName: string): void {
+    this.shake.addTrauma(0.72)
+    this.particles.burst(x, y, 48, ['#f9ab00', '#d93025', '#b25e09', '#ffffff'])
+    this.particles.confetti(this.layout.width, 46)
+    this.payoutHopper.spawnFromLane(x, y + 10, 26)
+    this.floatingTexts.spawn(`💥 ${tierName}破核 +${shatterBalls}珠!`, x, y - 34, '#d93025', 19)
+  }
+
+  /** NO.21 量子传送门机：蓝门吸入→橙门喷射跃迁 */
+  celebratePortalWarp(ex: number, ey: number, ox: number, oy: number, bonusMult: number): void {
+    this.shake.addTrauma(0.3)
+    this.particles.burst(ex, ey, 20, ['#0284c7', '#00639b', '#bae6fd'])
+    this.particles.burst(ox, oy, 24, ['#f97316', '#f9ab00', '#ffffff'])
+    this.floatingTexts.spawn(`🌀 量子跃迁 +${bonusMult}×!`, ox, oy - 18, '#00639b', 18)
+  }
+
+  /** NO.24 脉冲微操机：空中电磁上挑救球冲击波 */
+  celebrateActivePulse(x: number, y: number, isClutch: boolean): void {
+    this.pulseWave.active = true
+    this.pulseWave.t = 0
+    this.pulseWave.x = x
+    this.pulseWave.y = y
+    this.pulseWave.isClutch = isClutch
+    this.shake.addTrauma(isClutch ? 0.45 : 0.28)
+    this.particles.burst(
+      x,
+      y,
+      isClutch ? 34 : 20,
+      isClutch ? ['#a90057', '#f9ab00', '#ffffff'] : ['#a90057', '#ec4899', '#fbcfe8']
+    )
+    this.floatingTexts.spawn(
+      isClutch ? `⚡ 压哨救球 +${CONFIG.activePulse.clutchMultBonus}×!` : '⚡ 电磁上挑!',
+      x,
+      y - 22,
+      isClutch ? '#a90057' : '#be185d',
+      isClutch ? 19 : 16
+    )
+  }
+
   triggerFeederAnimation(count = 5): void {
     const visual = Math.min(Math.max(1, count), 10)
     let spawned = 0
@@ -241,6 +296,10 @@ export class Renderer {
     if (this.winFlash > 0) this.winFlash = Math.max(0, this.winFlash - dtSec)
     if (this.multLockFlash > 0) this.multLockFlash = Math.max(0, this.multLockFlash - dtSec)
     if (this.gateFlash > 0) this.gateFlash = Math.max(0, this.gateFlash - dtSec)
+    if (this.pulseWave.active) {
+      this.pulseWave.t += dtSec / 0.52
+      if (this.pulseWave.t >= 1) this.pulseWave.active = false
+    }
     if (this.payoutTimer > 0) {
       this.payoutTimer = Math.max(0, this.payoutTimer - dtSec)
       const counting = Math.max(0, Math.min(1, (2.2 - this.payoutTimer) / 1.15))
@@ -298,6 +357,7 @@ export class Renderer {
     this.drawMaterialPlayfield()
     this.drawGeometricArtwork()
     this.drawPhysicsFieldEffects()
+    this.drawClutchZoneHint()
     this.drawBumperChargePips()
     this.drawMachineHeaderBanner()
 
@@ -321,12 +381,14 @@ export class Renderer {
     this.drawShooterRail()
     if (!this.sm.ctx.isDoubleRound && !rushActive) this.drawBonusGate()
     this.drawPegsAndBumpers()
+    if (!this.sm.ctx.isDoubleRound && !rushActive) this.drawMachineSpecialStructures()
     this.drawSpawnPreview(isCharging)
     if (rolling || this.multLockFlash > 0) this.drawMultCard()
     this.drawFeederBalls()
     this.drawBall()
     this.drawCompanionBall()
     this.drawRushBalls()
+    if (this.pulseWave.active) this.drawPulseWave()
     this.payoutHopper.draw(ctx)
     this.particles.draw(ctx)
     this.floatingTexts.draw(ctx)
@@ -579,6 +641,300 @@ export class Renderer {
       }
       ctx.restore()
     }
+  }
+
+  /** NO.24 脉冲微操机：底部压哨救球黄金反应带（落道前 74px 内触发 +2×） */
+  private drawClutchZoneHint(): void {
+    const m = this.sm.machineDef
+    if (m.signatureFeature !== 'active_pulse' || this.sm.ctx.isDoubleRound || this.world.isRushActive) {
+      return
+    }
+    const ctx = this.ctx
+    const L = this.layout
+    const phase = this.sm.phase
+    const pulseReady = phase === 'PHYSICS' && !this.sm.ctx.activePulseUsed
+    const topY = L.lanes.top - CONFIG.activePulse.clutchZoneHeight
+    const h = CONFIG.activePulse.clutchZoneHeight
+    const left = L.wallLeft + 4
+    const width = L.wallRight - L.wallLeft - 8
+    const pulse = pulseReady ? 0.65 + 0.35 * Math.sin(this.elapsed * 9) : 0.28
+
+    ctx.save()
+    const bandG = ctx.createLinearGradient(0, topY, 0, L.lanes.top)
+    bandG.addColorStop(0, `rgba(169, 0, 87, ${pulseReady ? 0.04 : 0.02})`)
+    bandG.addColorStop(1, `rgba(169, 0, 87, ${pulseReady ? 0.16 * pulse : 0.07})`)
+    ctx.fillStyle = bandG
+    ctx.beginPath()
+    ctx.roundRect(left, topY, width, h, [10, 10, 0, 0])
+    ctx.fill()
+
+    // 顶部虚线警戒线
+    ctx.strokeStyle = `rgba(169, 0, 87, ${pulseReady ? 0.68 : 0.28})`
+    ctx.lineWidth = pulseReady ? 1.6 : 1.1
+    ctx.setLineDash([5, 4])
+    ctx.beginPath()
+    ctx.moveTo(left + 4, topY)
+    ctx.lineTo(left + width - 4, topY)
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // 压哨区胶囊标签
+    const tagW = 114
+    const tagX = L.width * 0.5 - tagW * 0.5
+    const tagY = topY - 8
+    ctx.fillStyle = pulseReady ? '#a90057' : 'rgba(169, 0, 87, 0.14)'
+    ctx.beginPath()
+    ctx.roundRect(tagX, tagY, tagW, 16, 8)
+    ctx.fill()
+
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = '700 8.5px "Roboto", "Noto Sans SC", sans-serif'
+    ctx.fillStyle = pulseReady ? '#ffffff' : 'rgba(169, 0, 87, 0.78)'
+    ctx.fillText(
+      pulseReady
+        ? `⚡ 压哨救球区 +${CONFIG.activePulse.clutchMultBonus}×`
+        : this.sm.ctx.activePulseUsed
+          ? '⚡ 脉冲已释放'
+          : `⚡ 飞行中可上挑 1 次`,
+      L.width * 0.5,
+      tagY + 8.3
+    )
+    ctx.restore()
+  }
+
+  /** 分发渲染各新机台专属机关（NO.18 Boss 晶核 / NO.21 量子传送门） */
+  private drawMachineSpecialStructures(): void {
+    const feat = this.sm.machineDef.signatureFeature
+    if (feat === 'core_breaker') {
+      this.drawBossCore()
+    } else if (feat === 'quantum_portal') {
+      this.drawQuantumPortals()
+    }
+  }
+
+  /** NO.18 破核打砖块机：悬浮 M3 Boss 能量晶核 + 360° 血条圆环 */
+  private drawBossCore(): void {
+    const ctx = this.ctx
+    const { x, y, r } = this.layout.corePos
+    const { level, hp, maxHp } = this.coreState
+    const flash = this.world.coreFlash
+    const hpRatio = Math.max(0, Math.min(1, maxHp > 0 ? hp / maxHp : 1))
+    const breathe = 0.5 + 0.5 * Math.sin(this.elapsed * 3.8)
+    const scale = 1 + flash * 0.14
+
+    const palette =
+      level >= 3
+        ? { main: '#7c3aed', glow: '#ec4899', light: '#f5f3ff', ring: '#c084fc' }
+        : level === 2
+          ? { main: '#c5221f', glow: '#f97316', light: '#fff7ed', ring: '#fb923c' }
+          : { main: '#b25e09', glow: '#f9ab00', light: '#fffbeb', ring: '#fbbf24' }
+
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(scale, scale)
+
+    // 1. 柔和能量外光晕
+    const auraR = r + 15 + breathe * 4 + flash * 10
+    const aura = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, auraR)
+    aura.addColorStop(0, `${palette.glow}${flash > 0.1 ? '66' : '38'}`)
+    aura.addColorStop(1, `${palette.glow}00`)
+    ctx.fillStyle = aura
+    ctx.beginPath()
+    ctx.arc(0, 0, auraR, 0, Math.PI * 2)
+    ctx.fill()
+
+    // 2. 缓慢旋转的六边形护盾外框
+    ctx.save()
+    ctx.rotate(this.elapsed * (level >= 3 ? 0.85 : 0.45))
+    ctx.strokeStyle = `${palette.main}55`
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    const hexR = r + 6.5
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i
+      const hx = Math.cos(a) * hexR
+      const hy = Math.sin(a) * hexR
+      if (i === 0) ctx.moveTo(hx, hy)
+      else ctx.lineTo(hx, hy)
+    }
+    ctx.closePath()
+    ctx.stroke()
+    ctx.restore()
+
+    // 3. M3 Elevation 投影
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)'
+    ctx.beginPath()
+    ctx.arc(1.2, 3, r, 0, Math.PI * 2)
+    ctx.fill()
+
+    // 4. 晶核主体渐变圆盘
+    const bodyG = ctx.createRadialGradient(-r * 0.3, -r * 0.35, 2, 0, 0, r)
+    bodyG.addColorStop(0, '#ffffff')
+    bodyG.addColorStop(0.42, flash > 0.15 ? '#ffffff' : palette.light)
+    bodyG.addColorStop(1, palette.glow)
+    ctx.fillStyle = bodyG
+    ctx.beginPath()
+    ctx.arc(0, 0, r, 0, Math.PI * 2)
+    ctx.fill()
+
+    // 5. 360° 血量圆环底轨与实时进度弧
+    const ringR = r - 2.5
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)'
+    ctx.lineWidth = 3.8
+    ctx.beginPath()
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2)
+    ctx.stroke()
+
+    ctx.strokeStyle = palette.main
+    ctx.lineWidth = 3.8
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.arc(0, 0, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hpRatio)
+    ctx.stroke()
+
+    // 6. 核心文字（Lv + 剩余 HP）
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = palette.main
+    ctx.font = '800 8px "Roboto Mono", monospace'
+    ctx.fillText(level >= 3 ? 'BOSS' : `LV.${level}`, 0, -5.5)
+
+    ctx.fillStyle = '#1f1f1f'
+    ctx.font = '800 10.5px "Roboto Mono", monospace'
+    ctx.fillText(`${hp}/${maxHp}`, 0, 5.5)
+
+    // 7. 撞击波纹
+    if (flash > 0.05) {
+      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, flash)})`
+      ctx.lineWidth = 2.4
+      ctx.beginPath()
+      ctx.arc(0, 0, r + (1 - flash) * 18, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  /** NO.21 量子传送门机：底部左右蓝门入口 + 顶部中央橙门出口 + 能量虚线弧 */
+  private drawQuantumPortals(): void {
+    const ctx = this.ctx
+    const { entryLeft, entryRight, exitTop } = this.layout.portals
+    const entryR = CONFIG.quantumPortal.triggerRadius + 2
+    const exitR = 14.5
+    const flash = this.world.portalFlash
+
+    // 1. 蓝门 → 橙门能量虚线引导弧
+    ctx.save()
+    ctx.strokeStyle = `rgba(0, 99, 155, ${0.18 + flash * 0.32})`
+    ctx.lineWidth = 1.5
+    ctx.setLineDash([5, 5])
+    ctx.lineDashOffset = -this.elapsed * 28
+    for (const entry of [entryLeft, entryRight]) {
+      const ctrlX = entry.x < exitTop.x ? entry.x - 26 : entry.x + 26
+      const ctrlY = (entry.y + exitTop.y) * 0.5
+      ctx.beginPath()
+      ctx.moveTo(entry.x, entry.y)
+      ctx.quadraticCurveTo(ctrlX, ctrlY, exitTop.x, exitTop.y)
+      ctx.stroke()
+    }
+    ctx.setLineDash([])
+    ctx.restore()
+
+    // 2. 绘制单个旋涡传送门辅助函数
+    const drawVortex = (
+      px: number,
+      py: number,
+      r: number,
+      primary: string,
+      glow: string,
+      label: string,
+      spinDir: number
+    ) => {
+      ctx.save()
+      ctx.translate(px, py)
+
+      const haloR = r + 9 + flash * 8
+      const halo = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, haloR)
+      halo.addColorStop(0, `${glow}48`)
+      halo.addColorStop(1, `${glow}00`)
+      ctx.fillStyle = halo
+      ctx.beginPath()
+      ctx.arc(0, 0, haloR, 0, Math.PI * 2)
+      ctx.fill()
+
+      // 旋涡内芯
+      const core = ctx.createRadialGradient(0, 0, 1, 0, 0, r)
+      core.addColorStop(0, '#ffffff')
+      core.addColorStop(0.55, `${glow}aa`)
+      core.addColorStop(1, primary)
+      ctx.fillStyle = core
+      ctx.beginPath()
+      ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2)
+      ctx.fill()
+
+      // 旋转虚线外环
+      ctx.save()
+      ctx.rotate(this.elapsed * 2.2 * spinDir)
+      ctx.strokeStyle = primary
+      ctx.lineWidth = 2.4
+      ctx.setLineDash([6, 4])
+      ctx.beginPath()
+      ctx.arc(0, 0, r, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.restore()
+
+      // 内部白色细环
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)'
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2)
+      ctx.stroke()
+
+      // 标签胶囊
+      ctx.fillStyle = primary
+      ctx.beginPath()
+      ctx.roundRect(-14, r + 3, 28, 12, 6)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = '700 7.5px "Roboto Mono", monospace'
+      ctx.fillText(label, 0, r + 9.2)
+
+      ctx.restore()
+    }
+
+    drawVortex(entryLeft.x, entryLeft.y, entryR, '#00639b', '#38bdf8', 'IN', 1)
+    drawVortex(entryRight.x, entryRight.y, entryR, '#00639b', '#38bdf8', 'IN', -1)
+    drawVortex(exitTop.x, exitTop.y, exitR, '#d97706', '#fb923c', 'OUT', 1.4)
+  }
+
+  /** NO.24 脉冲微操机：电磁上挑触发时的多层冲击波动画 */
+  private drawPulseWave(): void {
+    const ctx = this.ctx
+    const { x, y, t, isClutch } = this.pulseWave
+    const alpha = Math.max(0, 1 - t)
+    const r1 = 14 + t * (isClutch ? 76 : 56)
+    const r2 = 8 + t * (isClutch ? 46 : 34)
+
+    ctx.save()
+    ctx.strokeStyle = isClutch
+      ? `rgba(169, 0, 87, ${alpha * 0.92})`
+      : `rgba(219, 39, 119, ${alpha * 0.85})`
+    ctx.lineWidth = 3.2 * alpha + 0.8
+    ctx.beginPath()
+    ctx.arc(x, y, r1, 0, Math.PI * 2)
+    ctx.stroke()
+
+    ctx.strokeStyle = isClutch
+      ? `rgba(249, 171, 0, ${alpha * 0.95})`
+      : `rgba(255, 255, 255, ${alpha * 0.9})`
+    ctx.lineWidth = 2.2 * alpha + 0.5
+    ctx.beginPath()
+    ctx.arc(x, y, r2, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
   }
 
   /** 待发母球预览 + 长按蓄力时的 M3 圆环能量动画（含蓄力甜蜜点黄金弧段） */
@@ -868,10 +1224,13 @@ export class Renderer {
     const pegs = L.pegs
     const flash = this.world.pegFlash
 
+    const clearCorePegs = m.signatureFeature === 'core_breaker' && !this.sm.ctx.isDoubleRound && !this.world.isRushActive
+
     for (let i = 0; i < L.pegCount; i++) {
       const x = pegs[i * 3]
       const y = pegs[i * 3 + 1]
       const r = pegs[i * 3 + 2]
+      if (clearCorePegs && isPegClearedByCore(L, x, y)) continue
       const f = flash[i]
       const isBumper = L.bumperIndices.indexOf(i) >= 0
 

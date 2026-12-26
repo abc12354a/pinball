@@ -109,7 +109,7 @@ export default function ArcadeRunModal({
             <div className="row-sub">
               开局固定发放 <strong>{CONFIG.arcadeRun.startBalls} 颗体验珠</strong> +{' '}
               <strong>4 款体验黑科技道具</strong>，限时 <strong>{CONFIG.arcadeRun.maxRounds} 局</strong>
-              （无低保，低于 5 珠提前结算）。可自由切换已解锁的 4 台机台，你的稀有图鉴光环全程生效！
+              （无低保，低于 5 珠提前结算）。可自由切换已解锁的 7 台机台，你的稀有图鉴光环全程生效！
             </div>
           </div>
 

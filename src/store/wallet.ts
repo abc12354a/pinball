@@ -44,7 +44,10 @@ export interface PlayerState {
   goldenBallCharge: number
   /** NO.07 机械翻牌累计大奖池珠数 */
   jackpotPool: number
-  /** 20 局百珠冲榜挑战赛历史前 5 战绩 */
+  /** NO.18 破核打砖块机：跨局持久 Boss 晶核等级（1..3）与剩余血量 */
+  breakerCoreLevel: number
+  breakerCoreHp: number
+  /** 20 局百珠冲榜挑战赛历史战绩（每机台保留前 5） */
   arcadeRunRecords: ArcadeRunRecord[]
   unlockedSkins: string[]
   activeSkin: string
@@ -103,6 +106,8 @@ export function createPlayer(): PlayerState {
     activeMachine: 'classic',
     goldenBallCharge: 0,
     jackpotPool: CONFIG.jackpot.initialBalls,
+    breakerCoreLevel: 1,
+    breakerCoreHp: CONFIG.coreBreaker.tiers[0].maxHp,
     arcadeRunRecords: [],
     unlockedSkins: ['default'],
     activeSkin: 'default',

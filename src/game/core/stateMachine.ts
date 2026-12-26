@@ -50,7 +50,7 @@ export interface MachineDeps {
 }
 
 const PHYSICS_SAFETY_MS = 8000
-const LOW_GRAVITY_SAFETY_MS = 10500
+const EXTENDED_PHYSICS_SAFETY_MS = 12000
 const DEFAULT_RELICS: CardRelics = { wideGate: false, fastOverdrive: false, koiAura: false }
 
 function defaultBountyCandidates(machine: MachineDef): number[] {
@@ -93,6 +93,9 @@ function freshCtx(machineId: MachineId): RoundContext {
     sweetSpotRange: null,
     sweetSpotHit: false,
     pegHits: 0,
+    portalWarps: 0,
+    activePulseUsed: false,
+    clutchPulseHit: false,
     bountyPegIndices: [],
     bountyPegHits: [],
     gateHits: 0,
@@ -248,6 +251,12 @@ export class StateMachine {
       case 'PEG_HIT':
         this.onPegHit()
         break
+      case 'PORTAL_WARP':
+        this.onPortalWarp()
+        break
+      case 'ACTIVE_PULSE':
+        this.onActivePulse(e.isClutch)
+        break
       case 'BOUNTY_PEG_HIT':
         this.onBountyPegHit(e.pegIndex)
         break
@@ -288,10 +297,14 @@ export class StateMachine {
         if (nowMs >= this.ctx.windowEndTs) this.enterFire()
         break
       case 'PHYSICS': {
-        const limit = this.hasModifier('low_gravity') ? LOW_GRAVITY_SAFETY_MS : PHYSICS_SAFETY_MS
+        const feat = this.machineDef.signatureFeature
+        const extended =
+          this.hasModifier('low_gravity') || feat === 'quantum_portal' || feat === 'active_pulse'
+        const limit = extended ? EXTENDED_PHYSICS_SAFETY_MS : PHYSICS_SAFETY_MS
         if (nowMs - this.ctx.physicsStartTs > limit) {
+          const fallbackLane = this.ctx.targetLane >= 0 ? this.ctx.targetLane : 5
           this.onLanded(
-            this.ctx.targetLane,
+            fallbackLane,
             this.ctx.companionTargetLane >= 0 ? this.ctx.companionTargetLane : undefined
           )
         }
@@ -456,6 +469,26 @@ export class StateMachine {
     this.ctx.pegHits++
   }
 
+  /** NO.21 量子传送门机：穿越传送门即时 +2× 倍数（每局最多叠加 maxWarpsPerBall 次） */
+  private onPortalWarp(): void {
+    if (this.phase !== 'PHYSICS' || this.ctx.isDoubleRound) return
+    if (this.ctx.portalWarps >= this.cfg.quantumPortal.maxWarpsPerBall) return
+    this.ctx.portalWarps++
+    this.ctx.mult += this.cfg.quantumPortal.warpMultBonus
+    this.notify()
+  }
+
+  /** NO.24 脉冲微操机：空中电磁上挑救球（压哨区命中即时 +2×） */
+  private onActivePulse(isClutch: boolean): void {
+    if (this.phase !== 'PHYSICS' || this.ctx.activePulseUsed) return
+    this.ctx.activePulseUsed = true
+    if (isClutch && !this.ctx.isDoubleRound) {
+      this.ctx.clutchPulseHit = true
+      this.ctx.mult += this.cfg.activePulse.clutchMultBonus
+    }
+    this.notify()
+  }
+
   /** NO.09 / NO.13 撞击通电赏金电弧钉（每颗钉单局最多计 1 次） */
   private onBountyPegHit(pegIndex: number): void {
     if (this.phase !== 'PHYSICS' || this.ctx.isDoubleRound) return
@@ -519,6 +552,11 @@ export class StateMachine {
         this.cfg
       )
       this.ctx.companionTargetLane = -1
+    } else if (m.signatureFeature === 'active_pulse') {
+      // NO.24 脉冲微操机：100% 纯自由物理模式（targetLane = -1，完全由蓄力与空中脉冲救球决定落道）
+      this.ctx.targetLane = -1
+      const hasTwin = this.ctx.activeGadgets.includes('twin_ball')
+      this.ctx.companionTargetLane = hasTwin ? -2 : -1
     } else {
       const hasLucky = this.ctx.activeGadgets.includes('lucky_bias')
       const hasTwin = this.ctx.activeGadgets.includes('twin_ball') || this.hasModifier('twin_split')
@@ -549,13 +587,23 @@ export class StateMachine {
 
   private onLanded(lane: number, companionLane?: number): void {
     this.requirePhase('PHYSICS')
-    if (lane !== this.ctx.targetLane) {
+    // 非自由物理模式严格校验预定落点一致性；NO.24 自由物理模式（targetLane === -1）接受真实自然落道
+    if (this.ctx.targetLane >= 0 && lane !== this.ctx.targetLane) {
       throw new Error(`LANDED lane ${lane} !== target ${this.ctx.targetLane}`)
     }
     const compTarget = this.ctx.companionTargetLane
     if (compTarget >= 0 && companionLane !== undefined && companionLane !== compTarget) {
       throw new Error(`LANDED companionLane ${companionLane} !== target ${compTarget}`)
     }
+    if (this.ctx.targetLane < 0) {
+      this.ctx.targetLane = lane
+    }
+    const resolvedCompLane =
+      compTarget >= 0
+        ? compTarget
+        : compTarget === -2 && companionLane !== undefined
+          ? companionLane
+          : -1
 
     const m = this.machineDef
     const relics = this.relics
@@ -584,11 +632,11 @@ export class StateMachine {
 
     // 2. 常规 / 免费盲盒 / 双球局
     const primaryWin = this.ctx.litLanes.indexOf(lane) >= 0
-    const compWin = compTarget >= 0 && this.ctx.litLanes.indexOf(compTarget) >= 0
+    const compWin = resolvedCompLane >= 0 && this.ctx.litLanes.indexOf(resolvedCompLane) >= 0
     const anyWin = primaryWin || compWin
     const doubleHit = primaryWin && compWin
 
-    const winningLane = primaryWin ? lane : compWin ? compTarget : lane
+    const winningLane = primaryWin ? lane : compWin ? resolvedCompLane : lane
     const settle: SettleResult = anyWin
       ? computeSettle(
           this.rng,
@@ -606,6 +654,12 @@ export class StateMachine {
     }
     if (this.ctx.sweetSpotHit) {
       settle.sweetSpotHit = true
+    }
+    if (this.ctx.portalWarps > 0) {
+      settle.portalWarps = this.ctx.portalWarps
+    }
+    if (this.ctx.clutchPulseHit) {
+      settle.clutchPulseHit = true
     }
 
     // NO.09 / NO.13 赏金电弧钉三连撞过载（无论是否中红灯均发放；NO.09 额外抽 1 张图鉴卡）
@@ -628,7 +682,7 @@ export class StateMachine {
       }
     }
 
-    // NO.13 超级橡胶钉：单局普通钉累计撞击 >= 16 次解锁 +10 珠连撞彩蛋
+    // NO.13 超级橡胶钉：单局普通钉累计撞击 >= 16 次解锁 +8 珠连撞彩蛋
     if (this.hasModifier('super_bounce') && this.ctx.pegHits >= rl.superBounceComboHits) {
       settle.pinComboTriggered = true
       settle.winBalls += rl.superBounceComboBalls
@@ -655,7 +709,7 @@ export class StateMachine {
         settle.winBalls += bonus
       }
 
-      // 双球结算：若是 NO.13「双珠折半」且未消耗双球道具，单中 0.6× / 双中 1.5×
+      // 双球结算：若是 NO.13「双珠折半」且未消耗双球道具，单中 0.55× / 双中 1.4×
       const isTwinSplitOnly =
         this.hasModifier('twin_split') && !this.ctx.activeGadgets.includes('twin_ball')
       if (doubleHit) {
@@ -670,7 +724,7 @@ export class StateMachine {
         settle.winBalls = Math.max(1, Math.round(settle.winBalls * rl.twinSplitSingleScale))
       }
 
-      // NO.13 孤注一掷：命中亮灯退珠额外 ×1.28
+      // NO.13 孤注一掷：命中亮灯退珠额外 ×1.18
       if (this.hasModifier('all_in') && settle.winBalls > 0) {
         settle.winBalls = Math.round(settle.winBalls * rl.allInWinScale)
       }
@@ -715,7 +769,7 @@ export class StateMachine {
       // NO.09 集卡专机特权：落入翡翠抽卡槽（1/12 号轨）未中红灯也可抽 1 张图鉴卡（不额外加积分）
       const hitCollectorSlot =
         m.cardSlotLanes.indexOf(lane) >= 0 ||
-        (compTarget >= 0 && m.cardSlotLanes.indexOf(compTarget) >= 0)
+        (resolvedCompLane >= 0 && m.cardSlotLanes.indexOf(resolvedCompLane) >= 0)
       if (hitCollectorSlot) {
         const slotCard = drawCardForMult(this.rng, this.ctx.mult, this.cfg.cardPool, m.cardRarityBoost)
         settle.collectorSlotHit = true
@@ -779,6 +833,9 @@ export class StateMachine {
     this.ctx.sweetSpotRange = null
     this.ctx.crosswindDir = 0
     this.ctx.pegHits = 0
+    this.ctx.portalWarps = 0
+    this.ctx.activePulseUsed = false
+    this.ctx.clutchPulseHit = false
 
     // NO.04 经典均衡机：满充能自动升级鎏金重球
     if (
@@ -883,6 +940,9 @@ export class StateMachine {
     this.ctx.activeGadgets = []
     this.ctx.bumperHits = 0
     this.ctx.pegHits = 0
+    this.ctx.portalWarps = 0
+    this.ctx.activePulseUsed = false
+    this.ctx.clutchPulseHit = false
     this.ctx.crosswindDir = 0
     this.ctx.sweetSpotRange = null
     this.ctx.sweetSpotHit = false

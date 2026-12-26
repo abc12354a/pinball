@@ -42,6 +42,14 @@ export interface BoardLayout {
   bumperIndices: number[]
   /** 顶部滑动奖励门（Bonus Gate）所在 Y 坐标 */
   gateY: number
+  /** NO.18 破核打砖块机：悬浮 Boss 晶核坐标与半径 */
+  corePos: { x: number; y: number; r: number }
+  /** NO.21 量子传送门机：左右蓝门入口与顶部橙门出口 */
+  portals: {
+    entryLeft: { x: number; y: number }
+    entryRight: { x: number; y: number }
+    exitTop: { x: number; y: number }
+  }
 }
 
 export function createBoard(
@@ -88,6 +96,7 @@ export function createBoard(
   const laneTop = bottomY + Math.round(36 * k)
   const landY = laneTop + Math.round(44 * k)
   const validBumpers = bumperIndices.filter((idx) => idx >= 0 && idx < pegs.length / 3)
+  const coreY = Math.round(topY + (bottomY - topY) * 0.3125)
 
   return {
     width,
@@ -111,7 +120,13 @@ export function createBoard(
     pegFieldTop: topY,
     pegFieldBottom: bottomY,
     bumperIndices: validBumpers,
-    gateY: Math.round((outerDividerTop + topY) * 0.5) - 6
+    gateY: Math.round((outerDividerTop + topY) * 0.5) - 6,
+    corePos: { x: width * 0.5, y: coreY, r: CONFIG.coreBreaker.radius },
+    portals: {
+      entryLeft: { x: fieldLeft + 74, y: bottomY - Math.round(18 * k) },
+      entryRight: { x: fieldRight - 74, y: bottomY - Math.round(18 * k) },
+      exitTop: { x: width * 0.5, y: topY - Math.round(2 * k) }
+    }
   }
 }
 

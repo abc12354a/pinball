@@ -38,6 +38,10 @@ export interface SettleResult {
   pinComboTriggered?: boolean
   /** NO.13 蓄力甜蜜点精准命中标志 */
   sweetSpotHit?: boolean
+  /** NO.21 量子传送门本局跃迁次数 */
+  portalWarps?: number
+  /** NO.24 脉冲微操机极限压哨救球成功 */
+  clutchPulseHit?: boolean
   /** 本局是否触发 NO.04 FEVER 十连珠狂潮 */
   feverRushTriggered?: boolean
   /** 是否触发 NO.09 集卡专机翡翠抽卡槽保底奖励 */
@@ -92,6 +96,12 @@ export interface RoundContext {
   sweetSpotHit: boolean
   /** 本局普通钉累计碰撞次数（用于超级橡胶钉连撞赏金） */
   pegHits: number
+  /** NO.21 量子传送门本局累计跃迁次数 */
+  portalWarps: number
+  /** NO.24 脉冲微操机：本局主动电磁脉冲是否已使用 */
+  activePulseUsed: boolean
+  /** NO.24 脉冲微操机：本局是否触发底部压哨救球 +2× */
+  clutchPulseHit: boolean
   /** NO.09 / NO.13：本局通电的赏金电弧钉索引与已撞击索引 */
   bountyPegIndices: number[]
   bountyPegHits: number[]
@@ -113,6 +123,8 @@ export type GameEvent =
   | { t: 'APPLY_GADGET'; gadget: GadgetId }
   | { t: 'GATE_HIT' }
   | { t: 'PEG_HIT' }
+  | { t: 'PORTAL_WARP' }
+  | { t: 'ACTIVE_PULSE'; isClutch: boolean }
   | { t: 'BOUNTY_PEG_HIT'; pegIndex: number }
   | { t: 'CONFIRM_BET' }
   | { t: 'WINDOW_TIMEOUT' }

@@ -769,6 +769,27 @@ button:focus-visible {
   box-shadow: 0 0 0 6px rgba(249, 171, 0, 0.58), var(--md-sys-elevation-3);
 }
 
+/* NO.24 脉冲微操机：飞行中激活的零延迟电磁上挑按钮 */
+.hero-push-btn.pulse-ready {
+  background: linear-gradient(135deg, #a90057 0%, #db2777 100%);
+  color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(169, 0, 87, 0.24), var(--md-sys-elevation-3);
+  animation: pulse-ready-beat 0.72s ease-in-out infinite;
+}
+
+.hero-push-btn.pulse-ready:active {
+  transform: scale(0.96);
+}
+
+@keyframes pulse-ready-beat {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(169, 0, 87, 0.24), var(--md-sys-elevation-2);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(219, 39, 119, 0.36), var(--md-sys-elevation-3);
+  }
+}
+
 /* NO.13 蓄力甜蜜点黄金区间指示带 */
 .hero-sweet-spot {
   position: absolute;

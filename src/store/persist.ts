@@ -1,13 +1,30 @@
+import { CONFIG, type MachineId } from '../config/config'
 import { createPlayer, type PlayerState } from './wallet'
 
 /**
  * Web localStorage 持久化：防抖落盘 + 安全版本合并。
+ * 支持 ?demo=1（可选 &machine=breaker|portal|flipper）进入全机台免解锁试玩模式，不覆盖常规存档。
  */
 
 const KEY = 'pinball:player:v1'
 const SAVE_DEBOUNCE_MS = 450
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+
+function getDemoParams(): { demo: boolean; machine: MachineId | null } {
+  try {
+    if (typeof window === 'undefined' || !window.location?.search) {
+      return { demo: false, machine: null }
+    }
+    const qs = new URLSearchParams(window.location.search)
+    if (qs.get('demo') !== '1') return { demo: false, machine: null }
+    const m = qs.get('machine')
+    const valid = CONFIG.machines.some((item) => item.id === m) ? (m as MachineId) : null
+    return { demo: true, machine: valid }
+  } catch {
+    return { demo: false, machine: null }
+  }
+}
 
 function getStorage(): Storage | null {
   try {
@@ -21,6 +38,17 @@ function getStorage(): Storage | null {
 }
 
 export function loadPlayer(): PlayerState {
+  const { demo, machine } = getDemoParams()
+  if (demo) {
+    const fresh = createPlayer()
+    return {
+      ...fresh,
+      balls: 300,
+      points: 200,
+      unlockedMachines: CONFIG.machines.map((m) => m.id),
+      activeMachine: machine ?? 'breaker'
+    }
+  }
   try {
     const storage = getStorage()
     if (!storage) return createPlayer()
@@ -48,6 +76,14 @@ export function loadPlayer(): PlayerState {
         typeof data.jackpotPool === 'number' && Number.isFinite(data.jackpotPool)
           ? Math.max(fresh.jackpotPool, data.jackpotPool)
           : fresh.jackpotPool,
+      breakerCoreLevel:
+        typeof data.breakerCoreLevel === 'number' && data.breakerCoreLevel >= 1 && data.breakerCoreLevel <= 3
+          ? Math.floor(data.breakerCoreLevel)
+          : fresh.breakerCoreLevel,
+      breakerCoreHp:
+        typeof data.breakerCoreHp === 'number' && data.breakerCoreHp >= 1
+          ? Math.floor(data.breakerCoreHp)
+          : fresh.breakerCoreHp,
       arcadeRunRecords: Array.isArray(data.arcadeRunRecords) ? data.arcadeRunRecords : [],
       unlockedSkins: Array.isArray(data.unlockedSkins) ? data.unlockedSkins : fresh.unlockedSkins,
       activeSkin: data.activeSkin ?? fresh.activeSkin,
@@ -61,6 +97,7 @@ export function loadPlayer(): PlayerState {
 }
 
 export function savePlayer(p: PlayerState): void {
+  if (getDemoParams().demo) return
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
     saveTimer = null
@@ -73,6 +110,7 @@ export function savePlayer(p: PlayerState): void {
 }
 
 export function flushPlayer(p: PlayerState): void {
+  if (getDemoParams().demo) return
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = null
   try {

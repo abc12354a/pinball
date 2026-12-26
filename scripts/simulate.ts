@@ -193,5 +193,185 @@ for (const mod of CONFIG.modifiers) {
 console.log(
   `\nNO.13 综合单卡均值 RTP = ${(chaosTotalWin / chaosTotalBet).toFixed(4)}（基准目标 ${CONFIG.targetRTP}±0.05）`
 )
+
+import { PlinkoWorld } from '../src/game/physics/world'
+import { createBoard } from '../src/game/render/board'
+import { getMachineDef } from '../src/config/config'
+
+console.log('\n═══ 新机台实测 RTP 审计（NO.18 / NO.21 / NO.24，含真实物理引擎） ═══')
+
+// 1. NO.18 破核打砖块机（真实物理碰撞晶核率 + 跨局破核爆仓折算）
+{
+  const def = getMachineDef('breaker')
+  const layout = createBoard(560, def.bumperIndices)
+  const world = new PlinkoWorld(layout)
+  world.setPhysicsModifiers({
+    gravityScale: 1,
+    pegRestitution: CONFIG.physics.pegRestitution,
+    crosswindAccel: 0,
+    coreBreakerActive: true,
+    portalActive: false
+  })
+  const simRng = mulberry32(181818)
+  const ROUNDS = 1200
+  let betSum = 0
+  let baseWin = 0
+  let coreHits = 0
+  let coreBonusBalls = 0
+  let tierIdx = 0
+  let hp = CONFIG.coreBreaker.tiers[0].maxHp
+  world.onCoreHit = () => {
+    coreHits++
+    coreBonusBalls += CONFIG.coreBreaker.hitShardBalls
+    hp--
+    if (hp <= 0) {
+      coreBonusBalls += CONFIG.coreBreaker.tiers[tierIdx].shatterBalls
+      tierIdx = (tierIdx + 1) % CONFIG.coreBreaker.tiers.length
+      hp = CONFIG.coreBreaker.tiers[tierIdx].maxHp
+    }
+  }
+  const sm = new StateMachine({ rng: simRng, initialMachine: 'breaker', now: () => 1000 })
+  for (let i = 0; i < ROUNDS; i++) {
+    sm.ctx.comboCount = 0
+    sm.ctx.feverActive = false
+    const bet = 10
+    sm.dispatch({ t: 'INSERT', n: bet })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    sm.ctx.rollEndTs = 0
+    sm.tick(2000)
+    sm.dispatch({ t: 'CHARGE_START' })
+    const p = 0.15 + simRng() * 0.8
+    sm.dispatch({ t: 'CHARGE_END', power: p })
+    world.setTargetLane(sm.ctx.targetLane)
+    world.launch(p)
+    let s = 0
+    while ((world.state === 'flying' || world.state === 'sinking') && s < 3500) {
+      world.step(1 / 120)
+      s++
+    }
+    sm.dispatch({ t: 'LANDED', lane: world.landedLane })
+    betSum += bet
+    baseWin += sm.ctx.lastSettle?.winBalls ?? 0
+    sm.dispatch({ t: 'SETTLE_DONE' })
+  }
+  console.log(
+    ` NO.18 破核机 (${ROUNDS}局): 均撞核/局=${(coreHits / ROUNDS).toFixed(2)} | 基础RTP=${(baseWin / betSum).toFixed(4)} | 含晶核总RTP=${((baseWin + coreBonusBalls) / betSum).toFixed(4)}`
+  )
+}
+
+// 2. NO.21 量子传送门机（真实物理触发蓝门跃迁频率 + 跃迁 +2× 结算）
+{
+  const def = getMachineDef('portal')
+  const layout = createBoard(560, def.bumperIndices)
+  const world = new PlinkoWorld(layout)
+  world.setPhysicsModifiers({
+    gravityScale: 1,
+    pegRestitution: CONFIG.physics.pegRestitution,
+    crosswindAccel: 0,
+    coreBreakerActive: false,
+    portalActive: true
+  })
+  const simRng = mulberry32(212121)
+  const ROUNDS = 1200
+  let betSum = 0
+  let winSum = 0
+  let totalWarps = 0
+  let warpedRounds = 0
+  let curRoundWarps = 0
+  const sm = new StateMachine({ rng: simRng, initialMachine: 'portal', now: () => 1000 })
+  world.onPortalWarp = () => {
+    curRoundWarps++
+    totalWarps++
+    sm.dispatch({ t: 'PORTAL_WARP' })
+  }
+  for (let i = 0; i < ROUNDS; i++) {
+    curRoundWarps = 0
+    sm.ctx.comboCount = 0
+    sm.ctx.feverActive = false
+    const bet = 10
+    sm.dispatch({ t: 'INSERT', n: bet })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    sm.ctx.rollEndTs = 0
+    sm.tick(2000)
+    sm.dispatch({ t: 'CHARGE_START' })
+    const p = 0.15 + simRng() * 0.8
+    sm.dispatch({ t: 'CHARGE_END', power: p })
+    world.setTargetLane(sm.ctx.targetLane)
+    world.launch(p)
+    let s = 0
+    while ((world.state === 'flying' || world.state === 'sinking') && s < 4500) {
+      world.step(1 / 120)
+      s++
+    }
+    if (curRoundWarps > 0) warpedRounds++
+    sm.dispatch({ t: 'LANDED', lane: world.landedLane })
+    betSum += bet
+    winSum += sm.ctx.lastSettle?.winBalls ?? 0
+    sm.dispatch({ t: 'SETTLE_DONE' })
+  }
+  console.log(
+    ` NO.21 传送门 (${ROUNDS}局): 跃迁局率=${((warpedRounds / ROUNDS) * 100).toFixed(1)}% (均${(totalWarps / ROUNDS).toFixed(2)}次/局) | 实测RTP=${(winSum / betSum).toFixed(4)}`
+  )
+}
+
+// 3. NO.24 脉冲微操机（100% 纯自由物理落道：无操作 vs 玩家主动压哨救球）
+{
+  const def = getMachineDef('flipper')
+  const layout = createBoard(560, def.bumperIndices)
+  const world = new PlinkoWorld(layout)
+  const ROUNDS = 1500
+  for (const usePulse of [false, true]) {
+    const simRng = mulberry32(242424)
+    let betSum = 0
+    let winSum = 0
+    let wins = 0
+    const sm = new StateMachine({ rng: simRng, initialMachine: 'flipper', now: () => 1000 })
+    for (let i = 0; i < ROUNDS; i++) {
+      sm.ctx.comboCount = 0
+      sm.ctx.feverActive = false
+      const bet = 10
+      sm.dispatch({ t: 'INSERT', n: bet })
+      sm.dispatch({ t: 'CONFIRM_BET' })
+      sm.ctx.rollEndTs = 0
+      sm.tick(2000)
+      sm.dispatch({ t: 'CHARGE_START' })
+      const p = 0.12 + simRng() * 0.85
+      sm.dispatch({ t: 'CHARGE_END', power: p })
+      world.setTargetLane(-1)
+      world.launch(p)
+      let pulsed = false
+      let s = 0
+      while ((world.state === 'flying' || world.state === 'sinking') && s < 4500) {
+        world.step(1 / 120)
+        // 模拟熟练玩家：球落入压哨区且未正对亮灯时触发电磁上挑
+        if (
+          usePulse &&
+          !pulsed &&
+          world.state === 'flying' &&
+          world.by >= layout.lanes.top - 52 &&
+          !sm.ctx.litLanes.includes(Math.floor((world.bx - layout.lanes.left) / layout.lanes.width))
+        ) {
+          const res = world.triggerActivePulse(sm.ctx.litLanes)
+          if (res.fired) {
+            sm.dispatch({ t: 'ACTIVE_PULSE', isClutch: res.isClutch })
+            pulsed = true
+          }
+        }
+        s++
+      }
+      sm.dispatch({ t: 'LANDED', lane: world.landedLane })
+      const r = sm.ctx.lastSettle!
+      betSum += bet
+      winSum += r.winBalls
+      if (r.isWin) wins++
+      sm.dispatch({ t: 'SETTLE_DONE' })
+    }
+    console.log(
+      ` NO.24 脉冲机 (${usePulse ? '主动压哨上挑' : '纯自由无操作'}, ${ROUNDS}局): 胜率=${((wins / ROUNDS) * 100).toFixed(1)}% | 实测RTP=${(winSum / betSum).toFixed(4)}`
+    )
+  }
+}
+
 console.log('\n✅ 模拟完成')
+
 

@@ -69,6 +69,7 @@ export default function App() {
       isGoldenBallReady: () => store.isGoldenBallReady,
       getGoldenCharge: () => store.player.goldenBallCharge,
       getJackpotPool: () => store.player.jackpotPool,
+      getCoreState: () => store.effectiveCoreState,
       onSettle: (result, roundCtx) => {
         store.handleSettle(result, roundCtx)
         if (!store.activeRun && result.cardIds && result.cardIds.length > 0) {
@@ -94,6 +95,43 @@ export default function App() {
               : CONFIG.bountyPegs.comboBonusBalls
           notify(`电弧三连撞引爆！结算额外 +${comboBalls} 珠！`, 'success')
         }
+      },
+      onCoreHit: () => {
+        const outcome = store.handleCoreHit()
+        if (outcome.shattered) {
+          notify(
+            `💥 ${outcome.shatteredTierName}击碎爆仓！+${outcome.shatterBalls} 珠${
+              outcome.shatterPoints > 0 ? ` · +${outcome.shatterPoints} 积分` : ''
+            }${outcome.guaranteedCardId ? ' · 保底图鉴卡!' : ''}`,
+            'success'
+          )
+          if (outcome.guaranteedCardId && !store.activeRun) {
+            const cid = outcome.guaranteedCardId
+            window.setTimeout(() => {
+              setRevealingCards([cid])
+            }, 850)
+          }
+        }
+        return {
+          shardBalls: outcome.shardBalls,
+          shattered: outcome.shattered,
+          shatterBalls: outcome.shatterBalls,
+          shatteredTierName: outcome.shatteredTierName
+        }
+      },
+      onPortalWarp: (warpsUsed) => {
+        notify(
+          `🌀 量子传送门第 ${warpsUsed} 次跃迁！本局倍数即时 +${CONFIG.quantumPortal.warpMultBonus}×`,
+          'success'
+        )
+      },
+      onActivePulse: (isClutch) => {
+        notify(
+          isClutch
+            ? `⚡ 极限压哨救球命中！本局倍数即时 +${CONFIG.activePulse.clutchMultBonus}×`
+            : '⚡ 电磁上挑脉冲已触发！',
+          isClutch ? 'success' : 'info'
+        )
       },
       onOverload: (mult) => {
         notify(`电路过载！${mult}× 高倍额外点亮 1 盏红灯`, 'success')
@@ -377,7 +415,15 @@ export default function App() {
         }
       } else if (e.code === 'Space') {
         e.preventDefault()
-        eng.handleChargeStart()
+        if (
+          eng.sm.phase === 'PHYSICS' &&
+          eng.sm.machineDef.signatureFeature === 'active_pulse' &&
+          !eng.sm.ctx.activePulseUsed
+        ) {
+          eng.triggerActivePulse()
+        } else {
+          eng.handleChargeStart()
+        }
       }
     }
 
@@ -413,6 +459,14 @@ export default function App() {
   const activeRun = snap.activeRun
   const machine = getMachineDef(player.activeMachine)
   const inRun = Boolean(activeRun && !activeRun.finished)
+  const coreState = store.effectiveCoreState
+  const isPulseMachine = machine.signatureFeature === 'active_pulse'
+  const canActivePulse =
+    !isRushActive &&
+    isPulseMachine &&
+    phase === 'PHYSICS' &&
+    !ctx?.activePulseUsed &&
+    !ctx?.isDoubleRound
 
   return (
     <div className="arcade-shell">
@@ -441,8 +495,18 @@ export default function App() {
                 ref={canvasRef}
                 className="playfield-canvas"
                 onPointerDown={(e) => {
+                  const eng = engineRef.current
+                  if (
+                    eng &&
+                    eng.sm.phase === 'PHYSICS' &&
+                    eng.sm.machineDef.signatureFeature === 'active_pulse' &&
+                    !eng.sm.ctx.activePulseUsed
+                  ) {
+                    eng.triggerActivePulse()
+                    return
+                  }
                   e.currentTarget.setPointerCapture(e.pointerId)
-                  engineRef.current?.handleChargeStart()
+                  eng?.handleChargeStart()
                 }}
                 onPointerUp={(e) => {
                   if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -520,6 +584,21 @@ export default function App() {
                         : '⚡ 3 选 1 改装'}
                     </button>
                   )}
+                  {machine.signatureFeature === 'core_breaker' && (
+                    <span className="live-chip gold ready tabular" title={coreState.name}>
+                      晶核 Lv.{coreState.level} · {coreState.hp}/{coreState.maxHp}
+                    </span>
+                  )}
+                  {machine.signatureFeature === 'quantum_portal' && (
+                    <span className="live-chip card tabular">
+                      🌀 跃迁 {ctx?.portalWarps ?? 0}/{CONFIG.quantumPortal.maxWarpsPerBall}
+                    </span>
+                  )}
+                  {machine.signatureFeature === 'active_pulse' && (
+                    <span className={`live-chip tabular ${canActivePulse ? 'fever' : 'gold ready'}`}>
+                      ⚡ 脉冲 {ctx?.activePulseUsed ? '0/1' : '1/1'}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -544,6 +623,10 @@ export default function App() {
             modifierCycleRound={ctx?.modifierCycleRound ?? 0}
             sweetSpotRange={ctx?.sweetSpotRange ?? null}
             isRushActive={isRushActive}
+            isPulseMachine={isPulseMachine}
+            canActivePulse={canActivePulse}
+            activePulseUsed={ctx?.activePulseUsed ?? false}
+            portalWarps={ctx?.portalWarps ?? 0}
             gadgetsOwned={store.effectiveGadgets}
             activeGadgets={ctx?.activeGadgets ?? []}
             lastSettle={ctx?.lastSettle ?? null}
@@ -555,6 +638,7 @@ export default function App() {
             onChargeStart={() => engineRef.current?.handleChargeStart()}
             onChargeEnd={() => engineRef.current?.handleChargeEnd()}
             onFire={(power) => engineRef.current?.launchWithPower(power ?? 0.68)}
+            onActivePulse={() => engineRef.current?.triggerActivePulse()}
           />
         </main>
       </div>

@@ -498,5 +498,105 @@ describe('玩法扩展：老板暗箱免费局 / 黑科技道具 / 翻倍博弈 
     expect(sm.ctx.activeModifiers).toEqual([])
     expect(sm.needsModifierDraft).toBe(true)
   })
+
+  it('NO.18 破核打砖块机：跨局 Boss 晶核扣血掉碎片、Lv.1→2→3→1 破核爆仓与冲榜赛隔离', async () => {
+    const { GameStore } = await import('../../../store/gameStore')
+    const p = createPlayer()
+    p.points = 100
+    const store = new GameStore(p)
+    expect(store.unlockMachine('breaker').ok).toBe(true)
+    expect(store.player.activeMachine).toBe('breaker')
+
+    // 初始 Lv.1 晶核 6 HP
+    expect(store.effectiveCoreState.level).toBe(1)
+    expect(store.effectiveCoreState.hp).toBe(CONFIG.coreBreaker.tiers[0].maxHp)
+
+    // 前 5 次撞击：扣血 +2 碎片珠，未爆核
+    const startBalls = store.player.balls
+    for (let i = 0; i < CONFIG.coreBreaker.tiers[0].maxHp - 1; i++) {
+      const hit = store.handleCoreHit()
+      expect(hit.shattered).toBe(false)
+      expect(hit.shardBalls).toBe(CONFIG.coreBreaker.hitShardBalls)
+    }
+    expect(store.player.breakerCoreHp).toBe(1)
+    expect(store.player.balls).toBe(startBalls + (CONFIG.coreBreaker.tiers[0].maxHp - 1) * CONFIG.coreBreaker.hitShardBalls)
+
+    // 第 6 次撞击：破核爆仓，升级至 Lv.2 炽焰晶核
+    const shatter1 = store.handleCoreHit()
+    expect(shatter1.shattered).toBe(true)
+    expect(shatter1.shatterBalls).toBe(CONFIG.coreBreaker.tiers[0].shatterBalls)
+    expect(store.player.breakerCoreLevel).toBe(2)
+    expect(store.player.breakerCoreHp).toBe(CONFIG.coreBreaker.tiers[1].maxHp)
+
+    // 冲榜赛模式隔离 Boss 晶核状态，不影响主钱包晶核等级
+    expect(store.startArcadeRun().ok).toBe(true)
+    expect(store.effectiveCoreState.level).toBe(1)
+    store.handleCoreHit()
+    expect(store.effectiveCoreState.hp).toBe(CONFIG.coreBreaker.tiers[0].maxHp - 1)
+    expect(store.player.breakerCoreLevel).toBe(2)
+  })
+
+  it('NO.21 量子传送门机：PORTAL_WARP 每次跃迁即时 +2×（上限 2 次）并计入结算', () => {
+    const clock = { t: 1000 }
+    const sm = new StateMachine({
+      rng: mulberry32(2121),
+      initialMachine: 'portal',
+      now: () => clock.t
+    })
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += 2000
+    sm.tick()
+    const baseMult = sm.ctx.mult
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.55 })
+
+    // 触发 2 次跃迁 → +4×，第 3 次被上限拦截
+    sm.dispatch({ t: 'PORTAL_WARP' })
+    sm.dispatch({ t: 'PORTAL_WARP' })
+    sm.dispatch({ t: 'PORTAL_WARP' })
+    expect(sm.ctx.portalWarps).toBe(CONFIG.quantumPortal.maxWarpsPerBall)
+    expect(sm.ctx.mult).toBe(baseMult + CONFIG.quantumPortal.warpMultBonus * 2)
+
+    const lit = sm.ctx.litLanes[0]
+    sm.ctx.targetLane = lit
+    sm.dispatch({ t: 'LANDED', lane: lit })
+    expect(sm.ctx.lastSettle?.isWin).toBe(true)
+    expect(sm.ctx.lastSettle?.portalWarps).toBe(2)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(10 * (baseMult + CONFIG.quantumPortal.warpMultBonus * 2))
+  })
+
+  it('NO.24 脉冲微操机：targetLane=-1 纯自由落道 + 压哨电磁上挑即时 +2×', () => {
+    const clock = { t: 1000 }
+    const sm = new StateMachine({
+      rng: mulberry32(2424),
+      initialMachine: 'flipper',
+      now: () => clock.t
+    })
+    sm.dispatch({ t: 'INSERT', n: 10 })
+    sm.dispatch({ t: 'CONFIRM_BET' })
+    clock.t += 2000
+    sm.tick()
+    const baseMult = sm.ctx.mult
+    sm.dispatch({ t: 'CHARGE_START' })
+    sm.dispatch({ t: 'CHARGE_END', power: 0.6 })
+    // 纯自由物理模式：targetLane 必为 -1
+    expect(sm.ctx.targetLane).toBe(-1)
+
+    // 压哨区触发电磁上挑 → 倍数 +2×，且每局仅限 1 次
+    sm.dispatch({ t: 'ACTIVE_PULSE', isClutch: true })
+    sm.dispatch({ t: 'ACTIVE_PULSE', isClutch: true })
+    expect(sm.ctx.activePulseUsed).toBe(true)
+    expect(sm.ctx.clutchPulseHit).toBe(true)
+    expect(sm.ctx.mult).toBe(baseMult + CONFIG.activePulse.clutchMultBonus)
+
+    // 任意自然落入的亮灯轨均可合法中奖结算
+    const naturalLit = sm.ctx.litLanes[0]
+    sm.dispatch({ t: 'LANDED', lane: naturalLit })
+    expect(sm.ctx.lastSettle?.isWin).toBe(true)
+    expect(sm.ctx.lastSettle?.clutchPulseHit).toBe(true)
+    expect(sm.ctx.lastSettle?.winBalls).toBe(10 * (baseMult + CONFIG.activePulse.clutchMultBonus))
+  })
 })
+
 

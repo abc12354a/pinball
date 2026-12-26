@@ -27,9 +27,23 @@ export interface GadgetDef {
   usablePhases: readonly ('READY' | 'BET_WINDOW' | 'FIRE')[]
 }
 
-export type MachineId = 'classic' | 'highroller' | 'collector' | 'chaos'
+export type MachineId =
+  | 'classic'
+  | 'highroller'
+  | 'collector'
+  | 'chaos'
+  | 'breaker'
+  | 'portal'
+  | 'flipper'
 
-export type SignatureFeature = 'golden_rush' | 'jackpot' | 'bounty_slots' | 'modifiers'
+export type SignatureFeature =
+  | 'golden_rush'
+  | 'jackpot'
+  | 'bounty_slots'
+  | 'modifiers'
+  | 'core_breaker'
+  | 'quantum_portal'
+  | 'active_pulse'
 
 export type ModifierCategory = 'risk' | 'physics' | 'skill'
 
@@ -229,6 +243,84 @@ export const CONFIG = {
       cardSlotLanes: [],
       cardRarityBoost: 1.15,
       cardBonusDraw: 0
+    },
+    {
+      id: 'breaker',
+      code: 'NO.18',
+      name: '破核打砖块机',
+      tagline: '跨局 Boss 晶核 · 破核爆仓',
+      desc: '招牌玩法【跨局持久能量核】：盘面中上部悬浮带血条的 M3 能量晶核（Lv.1→Lv.3 血量跨局保留）！每次撞击扣血并掉 +1 珠碎片，击碎最后 1 血引爆 +20/+35/+55 珠爆仓奖励（Lv.3 保底出卡）！',
+      unlockPoints: 90,
+      signatureFeature: 'core_breaker',
+      stencil: 'CORE BREAKER · NO.18',
+      enamelStops: ['#fffbf2', '#fef1d8', '#fae2b8'],
+      accentHex: '#b25e09',
+      multLevels: [2, 4, 6, 8, 10],
+      multWeights: [44, 28, 16, 8, 4],
+      litPatternByMult: {
+        2: [2, 4, 7],
+        4: [2, 4, 7],
+        6: [3, 7],
+        8: [3],
+        10: [8]
+      },
+      bumperIndices: [40, 42],
+      overdriveRewardBalls: 20,
+      cardSlotLanes: [],
+      cardRarityBoost: 1.1,
+      cardBonusDraw: 0
+    },
+    {
+      id: 'portal',
+      code: 'NO.21',
+      name: '量子传送门机',
+      tagline: '蓝橙空间跃迁 · 穿越 +2×',
+      desc: '招牌玩法【量子空间传送门】：下层左右蓝门直通顶部橙门！钢珠钻入蓝门将保留动能从顶部再次弹出（单局最多 2 次跃迁），每次穿越即时 +2× 倍数并可二次穿奖励门！',
+      unlockPoints: 120,
+      signatureFeature: 'quantum_portal',
+      stencil: 'QUANTUM PORTAL · NO.21',
+      enamelStops: ['#f2fbff', '#dff3fe', '#c8e9fc'],
+      accentHex: '#00639b',
+      multLevels: [2, 4, 6, 8, 10],
+      multWeights: [36, 30, 19, 10, 5],
+      litPatternByMult: {
+        2: [2, 3, 6, 8],
+        4: [2, 4, 7],
+        6: [3, 7],
+        8: [3],
+        10: [8]
+      },
+      bumperIndices: [24, 28, 40, 42],
+      overdriveRewardBalls: 25,
+      cardSlotLanes: [],
+      cardRarityBoost: 1.15,
+      cardBonusDraw: 0
+    },
+    {
+      id: 'flipper',
+      code: 'NO.24',
+      name: '脉冲微操机',
+      tagline: '100%自由物理 · 空中电磁救球',
+      desc: '招牌玩法【纯自由物理 + 空中电磁上挑】：无预设落点，全凭真实物理弹跳！球在空中时每局可按 1 次【⚡ 电磁上挑】逆天改命；在底部极限压哨区救球成功再加 +1×！',
+      unlockPoints: 150,
+      signatureFeature: 'active_pulse',
+      stencil: 'PULSE FLIPPER · NO.24',
+      enamelStops: ['#fff5f9', '#fce7f1', '#f7d5e6'],
+      accentHex: '#a90057',
+      multLevels: [2, 4, 6, 8, 10],
+      multWeights: [40, 28, 18, 9, 5],
+      litPatternByMult: {
+        2: [2, 4, 7, 10],
+        4: [3, 6, 9],
+        6: [4, 9],
+        8: [1],
+        10: [8]
+      },
+      bumperIndices: [40, 42],
+      overdriveRewardBalls: 25,
+      cardSlotLanes: [],
+      cardRarityBoost: 1.2,
+      cardBonusDraw: 0
     }
   ] as readonly MachineDef[],
 
@@ -353,6 +445,38 @@ export const CONFIG = {
     sweetSpotWidth: 0.15,
     sweetSpotMultBonus: 2,
     dualGateWidthScale: 0.82
+  },
+
+  /** NO.18 破核打砖块机参数（3 阶 Boss 晶核循环，血量跨局持久，经模拟校准 RTP） */
+  coreBreaker: {
+    hitShardBalls: 1,
+    radius: 17,
+    tiers: [
+      { level: 1, name: '琥珀晶核', maxHp: 10, shatterBalls: 20, guaranteedCard: false },
+      { level: 2, name: '炽焰晶核', maxHp: 14, shatterBalls: 35, guaranteedCard: false },
+      { level: 3, name: '霓虹主核 BOSS', maxHp: 18, shatterBalls: 55, guaranteedCard: true }
+    ] as readonly {
+      level: number
+      name: string
+      maxHp: number
+      shatterBalls: number
+      guaranteedCard: boolean
+    }[]
+  },
+
+  /** NO.21 量子传送门机参数 */
+  quantumPortal: {
+    maxWarpsPerBall: 2,
+    warpMultBonus: 2,
+    triggerRadius: 14,
+    cooldownSec: 0.48
+  },
+
+  /** NO.24 脉冲微操机参数 */
+  activePulse: {
+    clutchZoneHeight: 52,
+    clutchMultBonus: 1,
+    upwardVelocity: 500
   },
 
   /** NO.04 鎏金重球参数 */

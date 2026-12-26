@@ -35,8 +35,22 @@ export interface ArcadeRunState {
   wins: number
   gadgets: Partial<Record<GadgetId, number>>
   machineId: MachineId
+  breakerCoreLevel: number
+  breakerCoreHp: number
   finished: boolean
   lastRecord: ArcadeRunRecord | null
+}
+
+export interface CoreHitOutcome {
+  shardBalls: number
+  shattered: boolean
+  shatterBalls: number
+  shatterPoints: number
+  shatteredTierName: string
+  guaranteedCardId: string | null
+  nextLevel: number
+  nextHp: number
+  nextMaxHp: number
 }
 
 export interface GameSnapshot {
@@ -83,6 +97,20 @@ export class GameStore {
       : this.player.gadgets
   }
 
+  get effectiveCoreState(): { level: number; hp: number; maxHp: number; name: string } {
+    const inRun = Boolean(this.activeRun && !this.activeRun.finished)
+    const level = inRun && this.activeRun ? this.activeRun.breakerCoreLevel : this.player.breakerCoreLevel
+    const tier =
+      CONFIG.coreBreaker.tiers.find((t) => t.level === level) ?? CONFIG.coreBreaker.tiers[0]
+    const rawHp = inRun && this.activeRun ? this.activeRun.breakerCoreHp : this.player.breakerCoreHp
+    return {
+      level: tier.level,
+      hp: Math.max(1, Math.min(tier.maxHp, rawHp)),
+      maxHp: tier.maxHp,
+      name: tier.name
+    }
+  }
+
   /** 启动 20 局百珠冲榜挑战赛（独立沙盒，不影响主钱包弹珠与积分） */
   startArcadeRun(): { ok: boolean; reason?: string } {
     if (this.sm && this.sm.phase !== 'IDLE') {
@@ -96,6 +124,8 @@ export class GameStore {
       wins: 0,
       gadgets: { ...CONFIG.arcadeRun.starterGadgets },
       machineId: this.player.activeMachine,
+      breakerCoreLevel: 1,
+      breakerCoreHp: CONFIG.coreBreaker.tiers[0].maxHp,
       finished: false,
       lastRecord: null
     }
@@ -201,6 +231,91 @@ export class GameStore {
     if (pts > 0) this.player.points += pts
     this.commit()
     return pts
+  }
+
+  /** NO.18 破核打砖块机：钢珠撞击跨局 Boss 能量晶核，扣血掉碎片并在归零时引爆破核爆仓 */
+  handleCoreHit = (): CoreHitOutcome => {
+    const run = this.activeRun
+    const inRun = Boolean(run && !run.finished)
+    const curLevel = inRun && run ? run.breakerCoreLevel : this.player.breakerCoreLevel
+    const tiers = CONFIG.coreBreaker.tiers
+    const tierIdx = Math.max(0, tiers.findIndex((t) => t.level === curLevel))
+    const tier = tiers[tierIdx] ?? tiers[0]
+    const curHp = inRun && run ? run.breakerCoreHp : this.player.breakerCoreHp
+
+    const shardBalls = CONFIG.coreBreaker.hitShardBalls
+    const nextHpRaw = curHp - 1
+
+    if (nextHpRaw > 0) {
+      if (inRun && run) {
+        run.breakerCoreHp = nextHpRaw
+        run.balls += shardBalls
+        if (run.balls > run.peakBalls) run.peakBalls = run.balls
+      } else {
+        this.player.breakerCoreHp = nextHpRaw
+        this.player.balls += shardBalls
+      }
+      this.commit()
+      return {
+        shardBalls,
+        shattered: false,
+        shatterBalls: 0,
+        shatterPoints: 0,
+        shatteredTierName: tier.name,
+        guaranteedCardId: null,
+        nextLevel: tier.level,
+        nextHp: nextHpRaw,
+        nextMaxHp: tier.maxHp
+      }
+    }
+
+    // 核心碎裂爆仓！升级到下一阶晶核（Lv.1 → Lv.2 → Lv.3 → Lv.1 循环）
+    const nextTier = tiers[(tierIdx + 1) % tiers.length]
+    const totalAward = shardBalls + tier.shatterBalls
+    let shatterPoints = 0
+    let guaranteedCardId: string | null = null
+
+    if (inRun && run) {
+      run.breakerCoreLevel = nextTier.level
+      run.breakerCoreHp = nextTier.maxHp
+      run.balls += totalAward
+      if (run.balls > run.peakBalls) run.peakBalls = run.balls
+    } else {
+      this.player.breakerCoreLevel = nextTier.level
+      this.player.breakerCoreHp = nextTier.maxHp
+      this.player.balls += totalAward
+      shatterPoints = Math.floor(tier.shatterBalls / CONFIG.card.ballWinPointsDivisor)
+      if (shatterPoints > 0) this.player.points += shatterPoints
+      if (tier.guaranteedCard) {
+        // Lv.3 Boss 核破核保底随机赠 1 张图鉴卡（走稀有权重）
+        const pool = CONFIG.cardPool
+        const totalW = pool.reduce((s, c) => s + c.weight, 0)
+        let r = Math.random() * totalW
+        let chosen = pool[0]
+        for (const c of pool) {
+          r -= c.weight
+          if (r <= 0) {
+            chosen = c
+            break
+          }
+        }
+        guaranteedCardId = chosen.id
+        this.player.cards[chosen.id] = (this.player.cards[chosen.id] ?? 0) + 1
+        this.player.stats.totalCards++
+      }
+    }
+    this.commit()
+    return {
+      shardBalls,
+      shattered: true,
+      shatterBalls: tier.shatterBalls,
+      shatterPoints,
+      shatteredTierName: tier.name,
+      guaranteedCardId,
+      nextLevel: nextTier.level,
+      nextHp: nextTier.maxHp,
+      nextMaxHp: nextTier.maxHp
+    }
   }
 
   insert(n: number): { ok: boolean; reason?: string } {

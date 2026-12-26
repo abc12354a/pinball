@@ -21,6 +21,14 @@ export interface EngineHooks {
   onModifierRolled?: (modifierId: ModifierId) => void
   onSweetSpotHit?: (bonusMult: number) => void
   onPinCombo?: (bonusBalls: number) => void
+  onCoreHit?: (x: number, y: number) => {
+    shardBalls: number
+    shattered: boolean
+    shatterBalls: number
+    shatteredTierName: string
+  }
+  onPortalWarp?: (warpsUsed: number) => void
+  onActivePulse?: (isClutch: boolean) => void
   onGateHit?: () => void
   onJackpotWon?: (poolBalls: number) => void
   onRushStart?: () => void
@@ -30,6 +38,7 @@ export interface EngineHooks {
   isGoldenBallReady?: () => boolean
   getGoldenCharge?: () => number
   getJackpotPool?: () => number
+  getCoreState?: () => { level: number; hp: number; maxHp: number; name: string }
   initialMachine?: MachineId
 }
 
@@ -192,6 +201,31 @@ export class GameEngine {
       }
     }
 
+    this.world.onCoreHit = (cx, cy) => {
+      if (this.sm.phase !== 'PHYSICS') return
+      const outcome = this.hooks.onCoreHit?.(cx, cy)
+      if (!outcome) return
+      if (outcome.shattered) {
+        this.renderer.celebrateCoreShatter(cx, cy, outcome.shatterBalls, outcome.shatteredTierName)
+        soundManager.playJackpotSiren()
+        soundManager.playPayoutStream(10)
+      } else {
+        this.renderer.celebrateCoreHit(cx, cy, outcome.shardBalls)
+        soundManager.playElectricZap()
+      }
+    }
+
+    this.world.onPortalWarp = (ex, ey, ox, oy, warpsUsed) => {
+      if (this.sm.phase !== 'PHYSICS' || this.sm.ctx.isDoubleRound) return
+      this.sm.dispatch({ t: 'PORTAL_WARP' })
+      // 穿越传送门后允许再次穿过顶部奖励门，增加二次穿门爽感！
+      this.primaryGate1Checked = false
+      this.primaryGate2Checked = false
+      this.renderer.celebratePortalWarp(ex, ey, ox, oy, CONFIG.quantumPortal.warpMultBonus)
+      soundManager.playFever()
+      this.hooks.onPortalWarp?.(warpsUsed)
+    }
+
     this.world.onLanded = (lane, companionLane) => {
       if (this.sm.phase === 'PHYSICS') {
         this.sm.dispatch({ t: 'LANDED', lane, companionLane })
@@ -323,6 +357,25 @@ export class GameEngine {
       }
       this.sm.dispatch({ t: 'CHARGE_END', power: this.power })
     }
+  }
+
+  /** NO.24 脉冲微操机：在钢珠飞行过程中触发 1 次空中电磁上挑救球 */
+  triggerActivePulse(): boolean {
+    if (this.isRushActive) return false
+    if (this.sm.machineDef.signatureFeature !== 'active_pulse') return false
+    if (this.sm.phase !== 'PHYSICS' || this.sm.ctx.activePulseUsed) return false
+    const res = this.world.triggerActivePulse(this.sm.ctx.litLanes)
+    if (!res.fired) return false
+    this.sm.dispatch({ t: 'ACTIVE_PULSE', isClutch: res.isClutch })
+    this.renderer.celebrateActivePulse(res.x, res.y, res.isClutch)
+    if (res.isClutch) {
+      soundManager.playFever()
+    } else {
+      soundManager.playElectricZap()
+    }
+    soundManager.vibrate('heavy')
+    this.hooks.onActivePulse?.(res.isClutch)
+    return true
   }
 
   triggerFeeder(count = 1): void {
@@ -482,10 +535,13 @@ export class GameEngine {
 
     this.updateBonusGate(dtSec * timeScale)
 
-    // 同步持久态数字给盘面渲染（JACKPOT 奖池 / 金球充能 / SSR 锦鲤光环）
+    // 同步持久态数字给盘面渲染（JACKPOT 奖池 / 金球充能 / Boss 晶核 / SSR 锦鲤光环）
     this.renderer.jackpotPool = this.hooks.getJackpotPool?.() ?? CONFIG.jackpot.initialBalls
     this.renderer.goldenCharge = this.hooks.getGoldenCharge?.() ?? 0
     this.renderer.koiAuraActive = this.sm.relics.koiAura
+    if (this.hooks.getCoreState) {
+      this.renderer.coreState = this.hooks.getCoreState()
+    }
 
     if (this.sm.ctx.charging) {
       this.renderer.chargePower = this.chargePowerNow()
@@ -527,8 +583,9 @@ export class GameEngine {
       this.companionGate2Checked = false
       this.lastReachBeatAt = 0
 
-      // 写入 NO.13 物理规则变异参数（100% 匹配确定性轨迹求解器，零跨洞瞬移）
+      // 写入机台专属物理机关与 NO.13 物理规则变异参数（100% 匹配确定性轨迹求解器，零跨洞瞬移）
       const rl = CONFIG.roguelike
+      const feat = this.sm.machineDef.signatureFeature
       this.world.setPhysicsModifiers({
         gravityScale: !ctx.isDoubleRound && this.sm.hasModifier('low_gravity') ? rl.lowGravityScale : 1,
         pegRestitution:
@@ -538,7 +595,9 @@ export class GameEngine {
         crosswindAccel:
           !ctx.isDoubleRound && this.sm.hasModifier('crosswind')
             ? ctx.crosswindDir * rl.crosswindAccel
-            : 0
+            : 0,
+        coreBreakerActive: !ctx.isDoubleRound && feat === 'core_breaker',
+        portalActive: !ctx.isDoubleRound && feat === 'quantum_portal'
       })
 
       this.world.setTargetLane(ctx.targetLane)
